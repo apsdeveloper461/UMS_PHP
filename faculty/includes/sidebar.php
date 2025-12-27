@@ -108,6 +108,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
     </div>
 </aside>
 
+
 <!-- Sidebar Overlay for Mobile -->
 <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
 
