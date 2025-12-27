@@ -10,8 +10,8 @@ if (!isset($currentPage)) {
 }
 
 // Get current user info from session
-$sidebarUserName = $_SESSION['full_name'] ?? 'Admin';
-$sidebarUsername = $_SESSION['username'] ?? 'admin';
+$sidebarUserName = $_SESSION['user_name'] ?? 'Admin';
+$sidebarUserEmail = $_SESSION['email'] ?? 'admin@ums.edu';
 ?>
 <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">

@@ -31,9 +31,9 @@ class Auth {
             
             // Set session
             $_SESSION['user_id'] = $user['id'];
-            $_SESSION['user_role'] = $user['role'];
+            $_SESSION['role'] = $user['role'];
             $_SESSION['user_name'] = $user['first_name'] . ' ' . $user['last_name'];
-            $_SESSION['user_email'] = $user['email'];
+            $_SESSION['email'] = $user['email'];
             
             // Log activity
             logActivity($user['id'], 'LOGIN', 'User logged in successfully');

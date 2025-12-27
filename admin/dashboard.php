@@ -35,13 +35,13 @@ $stmt = $pdo->query("SELECT COUNT(*) FROM subjects");
 $stats['total_subjects'] = $stmt->fetchColumn();
 
 // Recent users
-$stmt = $pdo->query("SELECT id, username, full_name, email, role, created_at FROM users ORDER BY created_at DESC LIMIT 5");
+$stmt = $pdo->query("SELECT id, CONCAT(first_name, ' ', last_name) as full_name, email, role, created_at FROM users ORDER BY created_at DESC LIMIT 5");
 $recentUsers = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Recent activity log
 $recentActivity = [];
 try {
-    $stmt = $pdo->query("SELECT al.*, u.full_name, u.username FROM activity_logs al LEFT JOIN users u ON al.user_id = u.id ORDER BY al.created_at DESC LIMIT 10");
+    $stmt = $pdo->query("SELECT al.*, CONCAT(u.first_name, ' ', u.last_name) as full_name FROM activity_logs al LEFT JOIN users u ON al.user_id = u.id ORDER BY al.created_at DESC LIMIT 10");
     $recentActivity = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Exception $e) {
     // Activity log table might not exist

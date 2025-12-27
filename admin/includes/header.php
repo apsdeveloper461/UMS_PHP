@@ -3,8 +3,8 @@
  * UMS - Admin Header Component
  * Common header for all admin pages
  */
-$headerUserName = $_SESSION['full_name'] ?? 'Admin';
-$headerUsername = $_SESSION['username'] ?? 'admin';
+$headerUserName = $_SESSION['user_name'] ?? 'Admin';
+$headerUserEmail = $_SESSION['email'] ?? 'admin@ums.edu';
 ?>
 <header class="admin-header">
     <div class="header-left">

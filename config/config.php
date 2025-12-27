@@ -91,7 +91,7 @@ function getCurrentUser() {
 }
 
 function getUserRole() {
-    return $_SESSION['user_role'] ?? null;
+    return $_SESSION['role'] ?? null;
 }
 
 function requireLogin() {
