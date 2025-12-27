@@ -16,63 +16,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
         
         switch ($action) {
             case 'create':
-                $username = trim($_POST['username'] ?? '');
+                $first_name = trim($_POST['first_name'] ?? '');
+                $last_name = trim($_POST['last_name'] ?? '');
                 $email = trim($_POST['email'] ?? '');
                 $password = $_POST['password'] ?? '';
-                $full_name = trim($_POST['full_name'] ?? '');
                 $role = $_POST['role'] ?? 'student';
+                $phone = trim($_POST['phone'] ?? '');
                 
                 // Validation
-                if (empty($username) || empty($email) || empty($password) || empty($full_name)) {
-                    throw new Exception('All fields are required');
+                if (empty($first_name) || empty($last_name) || empty($email) || empty($password)) {
+                    throw new Exception('All required fields must be filled');
                 }
                 
                 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
                     throw new Exception('Invalid email format');
                 }
                 
-                // Check if username or email exists
-                $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ? OR email = ?");
-                $stmt->execute([$username, $email]);
+                // Check if email exists
+                $stmt = $pdo->prepare("SELECT id FROM users WHERE email = ?");
+                $stmt->execute([$email]);
                 if ($stmt->fetch()) {
-                    throw new Exception('Username or email already exists');
+                    throw new Exception('Email already exists');
                 }
                 
                 // Create user
                 $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-                $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, created_at) VALUES (?, ?, ?, ?, ?, NOW())");
-                $stmt->execute([$username, $email, $hashedPassword, $full_name, $role]);
+                $user_id = generateUserId($role);
+                $stmt = $pdo->prepare("INSERT INTO users (user_id, email, password, first_name, last_name, phone, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())");
+                $stmt->execute([$user_id, $email, $hashedPassword, $first_name, $last_name, $phone, $role]);
                 
                 echo json_encode(['success' => true, 'message' => 'User created successfully']);
                 break;
                 
             case 'update':
                 $id = (int)($_POST['id'] ?? 0);
-                $username = trim($_POST['username'] ?? '');
+                $first_name = trim($_POST['first_name'] ?? '');
+                $last_name = trim($_POST['last_name'] ?? '');
                 $email = trim($_POST['email'] ?? '');
-                $full_name = trim($_POST['full_name'] ?? '');
                 $role = $_POST['role'] ?? 'student';
                 $password = $_POST['password'] ?? '';
+                $phone = trim($_POST['phone'] ?? '');
                 
                 if ($id <= 0) {
                     throw new Exception('Invalid user ID');
                 }
                 
-                // Check if username or email exists for other users
-                $stmt = $pdo->prepare("SELECT id FROM users WHERE (username = ? OR email = ?) AND id != ?");
-                $stmt->execute([$username, $email, $id]);
+                // Check if email exists for other users
+                $stmt = $pdo->prepare("SELECT id FROM users WHERE email = ? AND id != ?");
+                $stmt->execute([$email, $id]);
                 if ($stmt->fetch()) {
-                    throw new Exception('Username or email already exists');
+                    throw new Exception('Email already exists');
                 }
                 
                 // Update user
                 if (!empty($password)) {
                     $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-                    $stmt = $pdo->prepare("UPDATE users SET username = ?, email = ?, password = ?, full_name = ?, role = ? WHERE id = ?");
-                    $stmt->execute([$username, $email, $hashedPassword, $full_name, $role, $id]);
+                    $stmt = $pdo->prepare("UPDATE users SET email = ?, password = ?, first_name = ?, last_name = ?, phone = ?, role = ? WHERE id = ?");
+                    $stmt->execute([$email, $hashedPassword, $first_name, $last_name, $phone, $role, $id]);
                 } else {
-                    $stmt = $pdo->prepare("UPDATE users SET username = ?, email = ?, full_name = ?, role = ? WHERE id = ?");
-                    $stmt->execute([$username, $email, $full_name, $role, $id]);
+                    $stmt = $pdo->prepare("UPDATE users SET email = ?, first_name = ?, last_name = ?, phone = ?, role = ? WHERE id = ?");
+                    $stmt->execute([$email, $first_name, $last_name, $phone, $role, $id]);
                 }
                 
                 echo json_encode(['success' => true, 'message' => 'User updated successfully']);
@@ -98,7 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                 
             case 'get':
                 $id = (int)($_POST['id'] ?? 0);
-                $stmt = $pdo->prepare("SELECT id, username, email, full_name, role FROM users WHERE id = ?");
+                $stmt = $pdo->prepare("SELECT id, email, first_name, last_name, phone, role, status FROM users WHERE id = ?");
                 $stmt->execute([$id]);
                 $user = $stmt->fetch(PDO::FETCH_ASSOC);
                 
@@ -129,7 +132,7 @@ $where = "1=1";
 $params = [];
 
 if (!empty($search)) {
-    $where .= " AND (username LIKE ? OR email LIKE ? OR full_name LIKE ?)";
+    $where .= " AND (email LIKE ? OR first_name LIKE ? OR last_name LIKE ?)";
     $searchTerm = "%$search%";
     $params[] = $searchTerm;
     $params[] = $searchTerm;
@@ -148,7 +151,7 @@ $totalUsers = $stmt->fetchColumn();
 $totalPages = ceil($totalUsers / $limit);
 
 // Get users
-$stmt = $pdo->prepare("SELECT id, username, email, full_name, role, created_at FROM users WHERE $where ORDER BY created_at DESC LIMIT $limit OFFSET $offset");
+$stmt = $pdo->prepare("SELECT id, user_id, email, first_name, last_name, phone, role, status, created_at FROM users WHERE $where ORDER BY created_at DESC LIMIT $limit OFFSET $offset");
 $stmt->execute($params);
 $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
@@ -634,6 +637,8 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                 <option value="admin" <?php echo $roleFilter === 'admin' ? 'selected' : ''; ?>>Admin</option>
                                 <option value="faculty" <?php echo $roleFilter === 'faculty' ? 'selected' : ''; ?>>Faculty</option>
                                 <option value="student" <?php echo $roleFilter === 'student' ? 'selected' : ''; ?>>Student</option>
+                                <option value="librarian" <?php echo $roleFilter === 'librarian' ? 'selected' : ''; ?>>Librarian</option>
+                                <option value="warden" <?php echo $roleFilter === 'warden' ? 'selected' : ''; ?>>Hostel Warden</option>
                             </select>
                             <button class="btn btn-primary" onclick="openModal('add')">
                                 <i data-lucide="plus"></i>
@@ -660,22 +665,24 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php foreach ($users as $user): ?>
+                                <?php foreach ($users as $user): 
+                                    $full_name = $user['first_name'] . ' ' . $user['last_name'];
+                                ?>
                                     <tr>
                                         <td>
                                             <div class="user-cell">
                                                 <div class="user-avatar">
-                                                    <?php echo strtoupper(substr($user['full_name'], 0, 1)); ?>
+                                                    <?php echo strtoupper(substr($user['first_name'], 0, 1)); ?>
                                                 </div>
                                                 <div class="user-info">
-                                                    <h4><?php echo htmlspecialchars($user['full_name']); ?></h4>
-                                                    <p>@<?php echo htmlspecialchars($user['username']); ?></p>
+                                                    <h4><?php echo htmlspecialchars($full_name); ?></h4>
+                                                    <p><?php echo htmlspecialchars($user['user_id']); ?></p>
                                                 </div>
                                             </div>
                                         </td>
                                         <td>
                                             <span class="role-badge <?php echo $user['role']; ?>">
-                                                <?php echo $user['role']; ?>
+                                                <?php echo ucfirst($user['role']); ?>
                                             </span>
                                         </td>
                                         <td><?php echo htmlspecialchars($user['email']); ?></td>
@@ -686,7 +693,7 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                                     <i data-lucide="edit-2"></i>
                                                 </button>
                                                 <?php if ($user['id'] !== $_SESSION['user_id']): ?>
-                                                    <button class="btn-icon delete" onclick="deleteUser(<?php echo $user['id']; ?>, '<?php echo htmlspecialchars($user['full_name']); ?>')" title="Delete">
+                                                    <button class="btn-icon delete" onclick="deleteUser(<?php echo $user['id']; ?>, '<?php echo htmlspecialchars($full_name); ?>')" title="Delete">
                                                         <i data-lucide="trash-2"></i>
                                                     </button>
                                                 <?php endif; ?>
@@ -749,18 +756,23 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     <input type="hidden" name="id" id="userId" value="">
                     
                     <div class="form-group">
-                        <label for="full_name">Full Name *</label>
-                        <input type="text" id="full_name" name="full_name" required>
+                        <label for="first_name">First Name *</label>
+                        <input type="text" id="first_name" name="first_name" required>
                     </div>
                     
                     <div class="form-group">
-                        <label for="username">Username *</label>
-                        <input type="text" id="username" name="username" required>
+                        <label for="last_name">Last Name *</label>
+                        <input type="text" id="last_name" name="last_name" required>
                     </div>
                     
                     <div class="form-group">
                         <label for="email">Email *</label>
                         <input type="email" id="email" name="email" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="phone">Phone Number</label>
+                        <input type="tel" id="phone" name="phone">
                     </div>
                     
                     <div class="form-group">
@@ -774,6 +786,8 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                             <option value="student">Student</option>
                             <option value="faculty">Faculty</option>
                             <option value="admin">Admin</option>
+                            <option value="librarian">Librarian</option>
+                            <option value="warden">Warden</option>
                         </select>
                     </div>
                 </div>
@@ -872,9 +886,10 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 if (data.success) {
                     const user = data.user;
                     document.getElementById('userId').value = user.id;
-                    document.getElementById('full_name').value = user.full_name;
-                    document.getElementById('username').value = user.username;
+                    document.getElementById('first_name').value = user.first_name;
+                    document.getElementById('last_name').value = user.last_name;
                     document.getElementById('email').value = user.email;
+                    document.getElementById('phone').value = user.phone || '';
                     document.getElementById('role').value = user.role;
                     document.getElementById('password').value = '';
                     

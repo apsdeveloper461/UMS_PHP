@@ -43,7 +43,7 @@ $totalPages = ceil($totalLogs / $limit);
 $logs = [];
 try {
     $stmt = $pdo->prepare("
-        SELECT al.*, u.full_name, u.username, u.role 
+        SELECT al.*, CONCAT(u.first_name, ' ', u.last_name) as full_name, u.email, u.role 
         FROM activity_logs al 
         LEFT JOIN users u ON al.user_id = u.id 
         WHERE $where 
@@ -59,7 +59,7 @@ try {
 // Get users for filter dropdown
 $users = [];
 try {
-    $stmt = $pdo->query("SELECT id, full_name FROM users ORDER BY full_name");
+    $stmt = $pdo->query("SELECT id, CONCAT(first_name, ' ', last_name) as full_name FROM users ORDER BY first_name, last_name");
     $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Exception $e) {}
 

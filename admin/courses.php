@@ -93,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
 }
 
 // Fetch departments for dropdown
-$stmt = $pdo->query("SELECT id, department_name FROM departments ORDER BY department_name");
+$stmt = $pdo->query("SELECT id, dept_name FROM departments ORDER BY dept_name");
 $departments = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Fetch courses with pagination
@@ -118,7 +118,7 @@ $totalCourses = $stmt->fetchColumn();
 $totalPages = ceil($totalCourses / $limit);
 
 $stmt = $pdo->prepare("
-    SELECT c.*, d.department_name 
+    SELECT c.*, d.dept_name as department_name 
     FROM courses c 
     LEFT JOIN departments d ON c.department_id = d.id 
     WHERE $where 
@@ -482,7 +482,7 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
                         <select id="department_id" name="department_id">
                             <option value="">Select Department</option>
                             <?php foreach ($departments as $dept): ?>
-                                <option value="<?php echo $dept['id']; ?>"><?php echo htmlspecialchars($dept['department_name']); ?></option>
+                                <option value="<?php echo $dept['id']; ?>"><?php echo htmlspecialchars($dept['dept_name']); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>

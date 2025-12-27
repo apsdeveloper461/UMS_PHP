@@ -16,44 +16,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
         
         switch ($action) {
             case 'create':
-                $department_code = trim($_POST['department_code'] ?? '');
-                $department_name = trim($_POST['department_name'] ?? '');
-                $head_id = (int)($_POST['head_id'] ?? 0);
+                $dept_code = trim($_POST['dept_code'] ?? '');
+                $dept_name = trim($_POST['dept_name'] ?? '');
+                $hod_id = (int)($_POST['hod_id'] ?? 0);
                 $description = trim($_POST['description'] ?? '');
                 
-                if (empty($department_code) || empty($department_name)) {
+                if (empty($dept_code) || empty($dept_name)) {
                     throw new Exception('Department code and name are required');
                 }
                 
-                $stmt = $pdo->prepare("SELECT id FROM departments WHERE department_code = ?");
-                $stmt->execute([$department_code]);
+                $stmt = $pdo->prepare("SELECT id FROM departments WHERE dept_code = ?");
+                $stmt->execute([$dept_code]);
                 if ($stmt->fetch()) {
                     throw new Exception('Department code already exists');
                 }
                 
-                $stmt = $pdo->prepare("INSERT INTO departments (department_code, department_name, head_id, description, created_at) VALUES (?, ?, ?, ?, NOW())");
-                $stmt->execute([$department_code, $department_name, $head_id ?: null, $description]);
+                $stmt = $pdo->prepare("INSERT INTO departments (dept_code, dept_name, hod_id, description, created_at) VALUES (?, ?, ?, ?, NOW())");
+                $stmt->execute([$dept_code, $dept_name, $hod_id ?: null, $description]);
                 
                 echo json_encode(['success' => true, 'message' => 'Department created successfully']);
                 break;
                 
             case 'update':
                 $id = (int)($_POST['id'] ?? 0);
-                $department_code = trim($_POST['department_code'] ?? '');
-                $department_name = trim($_POST['department_name'] ?? '');
-                $head_id = (int)($_POST['head_id'] ?? 0);
+                $dept_code = trim($_POST['dept_code'] ?? '');
+                $dept_name = trim($_POST['dept_name'] ?? '');
+                $hod_id = (int)($_POST['hod_id'] ?? 0);
                 $description = trim($_POST['description'] ?? '');
                 
                 if ($id <= 0) throw new Exception('Invalid department ID');
                 
-                $stmt = $pdo->prepare("SELECT id FROM departments WHERE department_code = ? AND id != ?");
-                $stmt->execute([$department_code, $id]);
+                $stmt = $pdo->prepare("SELECT id FROM departments WHERE dept_code = ? AND id != ?");
+                $stmt->execute([$dept_code, $id]);
                 if ($stmt->fetch()) {
                     throw new Exception('Department code already exists');
                 }
                 
-                $stmt = $pdo->prepare("UPDATE departments SET department_code = ?, department_name = ?, head_id = ?, description = ? WHERE id = ?");
-                $stmt->execute([$department_code, $department_name, $head_id ?: null, $description, $id]);
+                $stmt = $pdo->prepare("UPDATE departments SET dept_code = ?, dept_name = ?, hod_id = ?, description = ? WHERE id = ?");
+                $stmt->execute([$dept_code, $dept_name, $hod_id ?: null, $description, $id]);
                 
                 echo json_encode(['success' => true, 'message' => 'Department updated successfully']);
                 break;
@@ -89,7 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
 }
 
 // Fetch faculty for dropdown
-$stmt = $pdo->query("SELECT id, full_name FROM users WHERE role = 'faculty' ORDER BY full_name");
+$stmt = $pdo->query("SELECT id, CONCAT(first_name, ' ', last_name) as full_name FROM users WHERE role = 'faculty' ORDER BY first_name, last_name");
 $faculty = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Fetch departments
@@ -102,7 +102,7 @@ $where = "1=1";
 $params = [];
 
 if (!empty($search)) {
-    $where .= " AND (d.department_code LIKE ? OR d.department_name LIKE ?)";
+    $where .= " AND (d.dept_code LIKE ? OR d.dept_name LIKE ?)";
     $searchTerm = "%$search%";
     $params[] = $searchTerm;
     $params[] = $searchTerm;
@@ -114,9 +114,9 @@ $totalDepartments = $stmt->fetchColumn();
 $totalPages = ceil($totalDepartments / $limit);
 
 $stmt = $pdo->prepare("
-    SELECT d.*, u.full_name as head_name 
+    SELECT d.*, CONCAT(u.first_name, ' ', u.last_name) as head_name 
     FROM departments d 
-    LEFT JOIN users u ON d.head_id = u.id 
+    LEFT JOIN users u ON d.hod_id = u.id 
     WHERE $where 
     ORDER BY d.created_at DESC 
     LIMIT $limit OFFSET $offset
@@ -393,15 +393,15 @@ $departments = $stmt->fetchAll(PDO::FETCH_ASSOC);
                             <tbody>
                                 <?php foreach ($departments as $dept): ?>
                                     <tr>
-                                        <td><strong><?php echo htmlspecialchars($dept['department_code']); ?></strong></td>
-                                        <td><?php echo htmlspecialchars($dept['department_name']); ?></td>
+                                        <td><strong><?php echo htmlspecialchars($dept['dept_code']); ?></strong></td>
+                                        <td><?php echo htmlspecialchars($dept['dept_name']); ?></td>
                                         <td><?php echo htmlspecialchars($dept['head_name'] ?? 'Not Assigned'); ?></td>
                                         <td>
                                             <div class="action-buttons">
                                                 <button class="btn-icon" onclick="editDepartment(<?php echo $dept['id']; ?>)" title="Edit">
                                                     <i data-lucide="edit-2"></i>
                                                 </button>
-                                                <button class="btn-icon delete" onclick="deleteDepartment(<?php echo $dept['id']; ?>, '<?php echo htmlspecialchars($dept['department_name']); ?>')" title="Delete">
+                                                <button class="btn-icon delete" onclick="deleteDepartment(<?php echo $dept['id']; ?>, '<?php echo htmlspecialchars($dept['dept_name']); ?>')" title="Delete">
                                                     <i data-lucide="trash-2"></i>
                                                 </button>
                                             </div>
@@ -448,18 +448,18 @@ $departments = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     <input type="hidden" name="id" id="deptId" value="">
                     
                     <div class="form-group">
-                        <label for="department_code">Department Code *</label>
-                        <input type="text" id="department_code" name="department_code" required placeholder="e.g., CS">
+                        <label for="dept_code">Department Code *</label>
+                        <input type="text" id="dept_code" name="dept_code" required placeholder="e.g., CS">
                     </div>
                     
                     <div class="form-group">
-                        <label for="department_name">Department Name *</label>
-                        <input type="text" id="department_name" name="department_name" required placeholder="e.g., Computer Science">
+                        <label for="dept_name">Department Name *</label>
+                        <input type="text" id="dept_name" name="dept_name" required placeholder="e.g., Computer Science">
                     </div>
                     
                     <div class="form-group">
-                        <label for="head_id">Department Head</label>
-                        <select id="head_id" name="head_id">
+                        <label for="hod_id">Department Head</label>
+                        <select id="hod_id" name="hod_id">
                             <option value="">Select Faculty</option>
                             <?php foreach ($faculty as $f): ?>
                                 <option value="<?php echo $f['id']; ?>"><?php echo htmlspecialchars($f['full_name']); ?></option>
@@ -528,9 +528,9 @@ $departments = $stmt->fetchAll(PDO::FETCH_ASSOC);
             if (data.success) {
                 const d = data.department;
                 document.getElementById('deptId').value = d.id;
-                document.getElementById('department_code').value = d.department_code;
-                document.getElementById('department_name').value = d.department_name;
-                document.getElementById('head_id').value = d.head_id || '';
+                document.getElementById('dept_code').value = d.dept_code;
+                document.getElementById('dept_name').value = d.dept_name;
+                document.getElementById('hod_id').value = d.hod_id || '';
                 document.getElementById('description').value = d.description || '';
                 openModal('edit');
             } else {
