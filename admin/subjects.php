@@ -1,428 +1,634 @@
 <?php
-require_once '../config.php';
-require_once '../includes/Auth.php';
+require_once '../includes/config.php';
+require_once '../includes/auth.php';
 
-$auth = new Auth();
-$auth->requireRole('admin');
+requireRole('admin');
 
-// Get all courses for dropdown
-$courses = $pdo->query("SELECT * FROM courses ORDER BY course_name")->fetchAll();
+$pageTitle = 'Subject Management';
+$currentPage = 'subjects';
 
-// Get all subjects with course info
-$stmt = $pdo->query("
-    SELECT s.*, c.course_name, c.course_code 
+// Handle AJAX requests
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
+    header('Content-Type: application/json');
+    
+    try {
+        $action = $_POST['action'] ?? '';
+        
+        switch ($action) {
+            case 'create':
+                $subject_code = trim($_POST['subject_code'] ?? '');
+                $subject_name = trim($_POST['subject_name'] ?? '');
+                $course_id = (int)($_POST['course_id'] ?? 0);
+                $credits = (int)($_POST['credits'] ?? 0);
+                $semester = (int)($_POST['semester'] ?? 0);
+                $description = trim($_POST['description'] ?? '');
+                
+                if (empty($subject_code) || empty($subject_name)) {
+                    throw new Exception('Subject code and name are required');
+                }
+                
+                $stmt = $pdo->prepare("SELECT id FROM subjects WHERE subject_code = ?");
+                $stmt->execute([$subject_code]);
+                if ($stmt->fetch()) {
+                    throw new Exception('Subject code already exists');
+                }
+                
+                $stmt = $pdo->prepare("INSERT INTO subjects (subject_code, subject_name, course_id, credits, semester, description, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())");
+                $stmt->execute([$subject_code, $subject_name, $course_id ?: null, $credits, $semester, $description]);
+                
+                echo json_encode(['success' => true, 'message' => 'Subject created successfully']);
+                break;
+                
+            case 'update':
+                $id = (int)($_POST['id'] ?? 0);
+                $subject_code = trim($_POST['subject_code'] ?? '');
+                $subject_name = trim($_POST['subject_name'] ?? '');
+                $course_id = (int)($_POST['course_id'] ?? 0);
+                $credits = (int)($_POST['credits'] ?? 0);
+                $semester = (int)($_POST['semester'] ?? 0);
+                $description = trim($_POST['description'] ?? '');
+                
+                if ($id <= 0) throw new Exception('Invalid subject ID');
+                
+                $stmt = $pdo->prepare("SELECT id FROM subjects WHERE subject_code = ? AND id != ?");
+                $stmt->execute([$subject_code, $id]);
+                if ($stmt->fetch()) {
+                    throw new Exception('Subject code already exists');
+                }
+                
+                $stmt = $pdo->prepare("UPDATE subjects SET subject_code = ?, subject_name = ?, course_id = ?, credits = ?, semester = ?, description = ? WHERE id = ?");
+                $stmt->execute([$subject_code, $subject_name, $course_id ?: null, $credits, $semester, $description, $id]);
+                
+                echo json_encode(['success' => true, 'message' => 'Subject updated successfully']);
+                break;
+                
+            case 'delete':
+                $id = (int)($_POST['id'] ?? 0);
+                if ($id <= 0) throw new Exception('Invalid subject ID');
+                
+                $stmt = $pdo->prepare("DELETE FROM subjects WHERE id = ?");
+                $stmt->execute([$id]);
+                
+                echo json_encode(['success' => true, 'message' => 'Subject deleted successfully']);
+                break;
+                
+            case 'get':
+                $id = (int)($_POST['id'] ?? 0);
+                $stmt = $pdo->prepare("SELECT * FROM subjects WHERE id = ?");
+                $stmt->execute([$id]);
+                $subject = $stmt->fetch(PDO::FETCH_ASSOC);
+                
+                if (!$subject) throw new Exception('Subject not found');
+                
+                echo json_encode(['success' => true, 'subject' => $subject]);
+                break;
+                
+            default:
+                throw new Exception('Invalid action');
+        }
+    } catch (Exception $e) {
+        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
+    }
+    exit;
+}
+
+// Fetch courses for dropdown
+$stmt = $pdo->query("SELECT id, course_code, course_name FROM courses ORDER BY course_name");
+$courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Fetch subjects
+$page = (int)($_GET['page'] ?? 1);
+$limit = 10;
+$offset = ($page - 1) * $limit;
+$search = $_GET['search'] ?? '';
+
+$where = "1=1";
+$params = [];
+
+if (!empty($search)) {
+    $where .= " AND (s.subject_code LIKE ? OR s.subject_name LIKE ?)";
+    $searchTerm = "%$search%";
+    $params[] = $searchTerm;
+    $params[] = $searchTerm;
+}
+
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM subjects s WHERE $where");
+$stmt->execute($params);
+$totalSubjects = $stmt->fetchColumn();
+$totalPages = ceil($totalSubjects / $limit);
+
+$stmt = $pdo->prepare("
+    SELECT s.*, c.course_name 
     FROM subjects s 
-    JOIN courses c ON s.course_id = c.course_id 
-    ORDER BY c.course_name, s.subject_name
+    LEFT JOIN courses c ON s.course_id = c.id 
+    WHERE $where 
+    ORDER BY s.created_at DESC 
+    LIMIT $limit OFFSET $offset
 ");
-$subjects = $stmt->fetchAll();
-
-$selected_course = $_GET['course_id'] ?? '';
-
-// Handle form submissions
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (isset($_POST['add_subject'])) {
-        $subject_code = trim($_POST['subject_code']);
-        $subject_name = trim($_POST['subject_name']);
-        $course_id = $_POST['course_id'];
-        $credits = $_POST['credits'];
-        $semester = $_POST['semester'];
-        
-        try {
-            $stmt = $pdo->prepare("INSERT INTO subjects (subject_code, subject_name, course_id, credits, semester) VALUES (?, ?, ?, ?, ?)");
-            $stmt->execute([$subject_code, $subject_name, $course_id, $credits, $semester]);
-            $success = "Subject added successfully!";
-            
-            // Refresh subjects list
-            $stmt = $pdo->query("SELECT s.*, c.course_name, c.course_code FROM subjects s JOIN courses c ON s.course_id = c.course_id ORDER BY c.course_name, s.subject_name");
-            $subjects = $stmt->fetchAll();
-        } catch (Exception $e) {
-            $error = "Error adding subject: " . $e->getMessage();
-        }
-    }
-    
-    if (isset($_POST['update_subject'])) {
-        $subject_id = $_POST['subject_id'];
-        $subject_code = trim($_POST['subject_code']);
-        $subject_name = trim($_POST['subject_name']);
-        $course_id = $_POST['course_id'];
-        $credits = $_POST['credits'];
-        $semester = $_POST['semester'];
-        
-        try {
-            $stmt = $pdo->prepare("UPDATE subjects SET subject_code = ?, subject_name = ?, course_id = ?, credits = ?, semester = ? WHERE subject_id = ?");
-            $stmt->execute([$subject_code, $subject_name, $course_id, $credits, $semester, $subject_id]);
-            $success = "Subject updated successfully!";
-            
-            // Refresh subjects list
-            $stmt = $pdo->query("SELECT s.*, c.course_name, c.course_code FROM subjects s JOIN courses c ON s.course_id = c.course_id ORDER BY c.course_name, s.subject_name");
-            $subjects = $stmt->fetchAll();
-        } catch (Exception $e) {
-            $error = "Error updating subject: " . $e->getMessage();
-        }
-    }
-    
-    if (isset($_POST['delete_subject'])) {
-        $subject_id = $_POST['subject_id'];
-        
-        try {
-            $stmt = $pdo->prepare("DELETE FROM subjects WHERE subject_id = ?");
-            $stmt->execute([$subject_id]);
-            $success = "Subject deleted successfully!";
-            
-            // Refresh subjects list
-            $stmt = $pdo->query("SELECT s.*, c.course_name, c.course_code FROM subjects s JOIN courses c ON s.course_id = c.course_id ORDER BY c.course_name, s.subject_name");
-            $subjects = $stmt->fetchAll();
-        } catch (Exception $e) {
-            $error = "Error deleting subject. It may be referenced by other records.";
-        }
-    }
-}
-
-// Filter by course
-if ($selected_course) {
-    $subjects = array_filter($subjects, fn($s) => $s['course_id'] == $selected_course);
-}
+$stmt->execute($params);
+$subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Subjects - UMS Admin</title>
+    <title><?php echo $pageTitle; ?> - UMS Admin</title>
     <link rel="stylesheet" href="../assets/css/variables.css">
-    <link rel="stylesheet" href="../assets/css/style.css">
-    <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <link rel="stylesheet" href="../assets/css/base.css">
+    <link rel="stylesheet" href="../assets/css/layout.css">
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <link rel="stylesheet" href="../assets/css/utilities.css">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            padding: 1rem;
+        }
+        
+        .modal-overlay.active { display: flex; }
+        
+        .modal {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            width: 100%;
+            max-width: 500px;
+            max-height: 90vh;
+            overflow-y: auto;
+            animation: modalSlideIn 0.3s ease;
+        }
+        
+        @keyframes modalSlideIn {
+            from { opacity: 0; transform: translateY(-20px) scale(0.95); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1.25rem 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .modal-header h3 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+        
+        .modal-close {
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 0.5rem;
+            border-radius: 6px;
+            color: var(--text-secondary);
+        }
+        
+        .modal-close:hover { background: var(--bg-secondary); }
+        
+        .modal-body { padding: 1.5rem; }
+        
+        .modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.75rem;
+            padding: 1rem 1.5rem;
+            border-top: 1px solid var(--border-color);
+            background: var(--bg-secondary);
+            border-radius: 0 0 12px 12px;
+        }
+        
+        .form-group { margin-bottom: 1.25rem; }
+        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
+        .form-group input, .form-group select, .form-group textarea {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 0.95rem;
+        }
+        .form-group textarea { resize: vertical; min-height: 80px; }
+        .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+            outline: none;
+            border-color: var(--primary-color);
+        }
+        
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+        
+        .table-container {
+            background: white;
+            border-radius: 12px;
+            box-shadow: var(--shadow-sm);
+            overflow: hidden;
+        }
+        
+        .table-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        
+        .table-header h2 { margin: 0; font-size: 1.25rem; }
+        
+        .table-actions { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+        
+        .search-box {
+            display: flex;
+            align-items: center;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 0.5rem 1rem;
+        }
+        
+        .search-box input {
+            border: none;
+            background: transparent;
+            outline: none;
+            padding: 0.25rem;
+            min-width: 150px;
+        }
+        
+        .search-box i { color: var(--text-secondary); width: 18px; height: 18px; }
+        
+        .data-table { width: 100%; border-collapse: collapse; }
+        .data-table th, .data-table td { padding: 1rem 1.5rem; text-align: left; }
+        .data-table th {
+            background: var(--bg-secondary);
+            font-weight: 600;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            text-transform: uppercase;
+        }
+        .data-table tr:not(:last-child) td { border-bottom: 1px solid var(--border-color); }
+        .data-table tr:hover td { background: var(--bg-secondary); }
+        
+        .action-buttons { display: flex; gap: 0.5rem; }
+        
+        .btn-icon {
+            padding: 0.5rem;
+            border: none;
+            background: transparent;
+            border-radius: 6px;
+            cursor: pointer;
+            color: var(--text-secondary);
+        }
+        
+        .btn-icon:hover { background: var(--bg-secondary); color: var(--primary-color); }
+        .btn-icon.delete:hover { background: #fee2e2; color: #dc2626; }
+        
+        .pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 1rem;
+            border-top: 1px solid var(--border-color);
+        }
+        
+        .pagination a, .pagination span {
+            padding: 0.5rem 1rem;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            text-decoration: none;
+            color: var(--text-primary);
+        }
+        
+        .pagination a:hover, .pagination .active {
+            background: var(--primary-color);
+            border-color: var(--primary-color);
+            color: white;
+        }
+        
+        .empty-state { text-align: center; padding: 3rem; color: var(--text-secondary); }
+        .empty-state i { width: 64px; height: 64px; margin-bottom: 1rem; opacity: 0.5; }
+        
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.75rem 1.25rem;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 500;
+            cursor: pointer;
+            border: none;
+        }
+        
+        .btn-primary { background: var(--primary-color); color: white; }
+        .btn-secondary { background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); }
+        .btn-danger { background: #dc2626; color: white; }
+        
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            padding: 1rem 1.5rem;
+            border-radius: 8px;
+            color: white;
+            font-weight: 500;
+            z-index: 2000;
+            display: none;
+        }
+        
+        .toast.show { display: block; animation: toastSlide 0.3s ease; }
+        .toast.success { background: #16a34a; }
+        .toast.error { background: #dc2626; }
+        
+        @keyframes toastSlide {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        
+        .badge {
+            padding: 0.35rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            background: var(--bg-secondary);
+        }
+    </style>
 </head>
 <body>
-    <div class="dashboard-layout">
-        <!-- Sidebar -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <a href="dashboard.php" class="logo">
-                    <div class="logo-icon">
-                        <i data-lucide="graduation-cap"></i>
-                    </div>
-                    <span class="logo-text">UMS Admin</span>
-                </a>
-            </div>
-            
-            <nav class="sidebar-nav">
-                <ul>
-                    <li>
-                        <a href="dashboard.php">
-                            <i data-lucide="layout-dashboard"></i>
-                            <span>Dashboard</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="users.php">
-                            <i data-lucide="users"></i>
-                            <span>Users</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="courses.php">
-                            <i data-lucide="book-open"></i>
-                            <span>Courses</span>
-                        </a>
-                    </li>
-                    <li class="active">
-                        <a href="subjects.php">
-                            <i data-lucide="file-text"></i>
-                            <span>Subjects</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="departments.php">
-                            <i data-lucide="building"></i>
-                            <span>Departments</span>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            
-            <div class="sidebar-footer">
-                <a href="../api/auth/logout.php" class="logout-btn">
-                    <i data-lucide="log-out"></i>
-                    <span>Logout</span>
-                </a>
-            </div>
-        </aside>
+    <div class="admin-layout">
+        <?php include 'includes/sidebar.php'; ?>
         
-        <!-- Main Content -->
         <main class="main-content">
-            <header class="top-header">
-                <button class="menu-toggle" id="menuToggle">
-                    <i data-lucide="menu"></i>
-                </button>
-                
-                <div class="header-right">
-                    <div class="user-menu">
-                        <img src="../assets/images/default-avatar.png" alt="User" class="user-avatar">
-                        <span class="user-name"><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                    </div>
-                </div>
-            </header>
+            <?php include 'includes/header.php'; ?>
             
             <div class="content-wrapper">
                 <div class="page-header">
-                    <div class="page-title">
-                        <h1>Subjects Management</h1>
-                        <p class="text-muted">Manage course subjects</p>
-                    </div>
-                    <button class="btn btn-primary" onclick="openModal('addModal')">
-                        <i data-lucide="plus"></i>
-                        Add Subject
-                    </button>
+                    <h1>Subject Management</h1>
+                    <p>Manage all academic subjects</p>
                 </div>
                 
-                <?php if (isset($success)): ?>
-                <div class="alert alert-success">
-                    <i data-lucide="check-circle"></i>
-                    <?= $success ?>
-                </div>
-                <?php endif; ?>
-                
-                <?php if (isset($error)): ?>
-                <div class="alert alert-error">
-                    <i data-lucide="alert-circle"></i>
-                    <?= $error ?>
-                </div>
-                <?php endif; ?>
-                
-                <!-- Filter -->
-                <div class="card mb-4">
-                    <div class="card-body">
-                        <form method="GET" class="flex gap-4 items-end">
-                            <div class="form-group mb-0" style="min-width: 250px;">
-                                <label class="form-label">Filter by Course</label>
-                                <select name="course_id" class="form-select" onchange="this.form.submit()">
-                                    <option value="">All Courses</option>
-                                    <?php foreach ($courses as $course): ?>
-                                    <option value="<?= $course['course_id'] ?>" <?= $selected_course == $course['course_id'] ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($course['course_name']) ?>
-                                    </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-                
-                <!-- Subjects Table -->
-                <div class="card">
-                    <div class="card-header">
-                        <h3 class="card-title">Subjects List</h3>
-                        <span class="badge badge-primary"><?= count($subjects) ?> subjects</span>
-                    </div>
-                    <div class="card-body p-0">
-                        <?php if (empty($subjects)): ?>
-                        <div class="empty-state p-6">
-                            <i data-lucide="file-text" style="width: 48px; height: 48px;"></i>
-                            <h3>No Subjects Found</h3>
-                            <p class="text-muted">Add your first subject to get started.</p>
+                <div class="table-container">
+                    <div class="table-header">
+                        <h2>All Subjects (<?php echo $totalSubjects; ?>)</h2>
+                        <div class="table-actions">
+                            <form action="" method="GET" class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" name="search" placeholder="Search..." value="<?php echo htmlspecialchars($search); ?>">
+                            </form>
+                            <button class="btn btn-primary" onclick="openModal('add')">
+                                <i data-lucide="plus"></i> Add Subject
+                            </button>
                         </div>
-                        <?php else: ?>
-                        <div class="table-responsive">
-                            <table class="data-table">
-                                <thead>
+                    </div>
+                    
+                    <?php if (empty($subjects)): ?>
+                        <div class="empty-state">
+                            <i data-lucide="file-text"></i>
+                            <h3>No subjects found</h3>
+                            <p>Add a new subject to get started</p>
+                        </div>
+                    <?php else: ?>
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Code</th>
+                                    <th>Subject Name</th>
+                                    <th>Course</th>
+                                    <th>Semester</th>
+                                    <th>Credits</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($subjects as $subject): ?>
                                     <tr>
-                                        <th>Subject Code</th>
-                                        <th>Subject Name</th>
-                                        <th>Course</th>
-                                        <th>Semester</th>
-                                        <th>Credits</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach ($subjects as $subject): ?>
-                                    <tr>
-                                        <td><span class="badge badge-secondary"><?= htmlspecialchars($subject['subject_code']) ?></span></td>
-                                        <td class="font-medium"><?= htmlspecialchars($subject['subject_name']) ?></td>
+                                        <td><strong><?php echo htmlspecialchars($subject['subject_code']); ?></strong></td>
+                                        <td><?php echo htmlspecialchars($subject['subject_name']); ?></td>
+                                        <td><?php echo htmlspecialchars($subject['course_name'] ?? 'N/A'); ?></td>
+                                        <td><span class="badge">Sem <?php echo $subject['semester'] ?: 'N/A'; ?></span></td>
+                                        <td><?php echo $subject['credits']; ?></td>
                                         <td>
-                                            <?= htmlspecialchars($subject['course_name']) ?>
-                                            <br>
-                                            <small class="text-muted"><?= htmlspecialchars($subject['course_code']) ?></small>
-                                        </td>
-                                        <td>Semester <?= $subject['semester'] ?></td>
-                                        <td><?= $subject['credits'] ?></td>
-                                        <td>
-                                            <div class="flex gap-2">
-                                                <button class="btn btn-sm btn-secondary" 
-                                                        onclick="editSubject(<?= htmlspecialchars(json_encode($subject)) ?>)">
+                                            <div class="action-buttons">
+                                                <button class="btn-icon" onclick="editSubject(<?php echo $subject['id']; ?>)" title="Edit">
                                                     <i data-lucide="edit-2"></i>
                                                 </button>
-                                                <form method="POST" class="inline" onsubmit="return confirm('Are you sure?')">
-                                                    <input type="hidden" name="subject_id" value="<?= $subject['subject_id'] ?>">
-                                                    <button type="submit" name="delete_subject" class="btn btn-sm btn-danger">
-                                                        <i data-lucide="trash-2"></i>
-                                                    </button>
-                                                </form>
+                                                <button class="btn-icon delete" onclick="deleteSubject(<?php echo $subject['id']; ?>, '<?php echo htmlspecialchars($subject['subject_name']); ?>')" title="Delete">
+                                                    <i data-lucide="trash-2"></i>
+                                                </button>
                                             </div>
                                         </td>
                                     </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                        
+                        <?php if ($totalPages > 1): ?>
+                            <div class="pagination">
+                                <?php if ($page > 1): ?>
+                                    <a href="?page=<?php echo $page - 1; ?>&search=<?php echo urlencode($search); ?>"><i data-lucide="chevron-left"></i></a>
+                                <?php endif; ?>
+                                <?php for ($i = max(1, $page - 2); $i <= min($totalPages, $page + 2); $i++): ?>
+                                    <?php if ($i == $page): ?>
+                                        <span class="active"><?php echo $i; ?></span>
+                                    <?php else: ?>
+                                        <a href="?page=<?php echo $i; ?>&search=<?php echo urlencode($search); ?>"><?php echo $i; ?></a>
+                                    <?php endif; ?>
+                                <?php endfor; ?>
+                                <?php if ($page < $totalPages): ?>
+                                    <a href="?page=<?php echo $page + 1; ?>&search=<?php echo urlencode($search); ?>"><i data-lucide="chevron-right"></i></a>
+                                <?php endif; ?>
+                            </div>
                         <?php endif; ?>
-                    </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </main>
     </div>
     
-    <!-- Add Modal -->
-    <div class="modal-overlay" id="addModal">
+    <!-- Modal -->
+    <div class="modal-overlay" id="subjectModal">
         <div class="modal">
             <div class="modal-header">
-                <h3 class="modal-title">Add Subject</h3>
-                <button class="modal-close" onclick="closeModal('addModal')">
-                    <i data-lucide="x"></i>
-                </button>
+                <h3 id="modalTitle">Add New Subject</h3>
+                <button class="modal-close" onclick="closeModal()"><i data-lucide="x"></i></button>
             </div>
-            <form method="POST">
+            <form id="subjectForm" onsubmit="submitForm(event)">
                 <div class="modal-body">
-                    <div class="grid grid-cols-2 gap-4">
-                        <div class="form-group">
-                            <label class="form-label required">Subject Code</label>
-                            <input type="text" name="subject_code" class="form-input" placeholder="e.g., CS101" required>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label required">Subject Name</label>
-                            <input type="text" name="subject_name" class="form-input" placeholder="e.g., Programming Fundamentals" required>
-                        </div>
-                    </div>
+                    <input type="hidden" name="ajax" value="1">
+                    <input type="hidden" name="action" id="formAction" value="create">
+                    <input type="hidden" name="id" id="subjectId" value="">
+                    
                     <div class="form-group">
-                        <label class="form-label required">Course</label>
-                        <select name="course_id" class="form-select" required>
+                        <label for="subject_code">Subject Code *</label>
+                        <input type="text" id="subject_code" name="subject_code" required placeholder="e.g., CS101">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="subject_name">Subject Name *</label>
+                        <input type="text" id="subject_name" name="subject_name" required placeholder="e.g., Data Structures">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="course_id">Course</label>
+                        <select id="course_id" name="course_id">
                             <option value="">Select Course</option>
-                            <?php foreach ($courses as $course): ?>
-                            <option value="<?= $course['course_id'] ?>"><?= htmlspecialchars($course['course_name']) ?></option>
+                            <?php foreach ($courses as $c): ?>
+                                <option value="<?php echo $c['id']; ?>"><?php echo htmlspecialchars($c['course_code'] . ' - ' . $c['course_name']); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="grid grid-cols-2 gap-4">
+                    
+                    <div class="form-row">
                         <div class="form-group">
-                            <label class="form-label required">Semester</label>
-                            <select name="semester" class="form-select" required>
+                            <label for="semester">Semester</label>
+                            <select id="semester" name="semester">
+                                <option value="">Select</option>
                                 <?php for ($i = 1; $i <= 8; $i++): ?>
-                                <option value="<?= $i ?>">Semester <?= $i ?></option>
+                                    <option value="<?php echo $i; ?>">Semester <?php echo $i; ?></option>
                                 <?php endfor; ?>
                             </select>
                         </div>
+                        
                         <div class="form-group">
-                            <label class="form-label required">Credits</label>
-                            <input type="number" name="credits" class="form-input" min="1" max="6" value="3" required>
+                            <label for="credits">Credits</label>
+                            <input type="number" id="credits" name="credits" min="0" max="10" value="3">
                         </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="description">Description</label>
+                        <textarea id="description" name="description" placeholder="Subject description..."></textarea>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" onclick="closeModal('addModal')">Cancel</button>
-                    <button type="submit" name="add_subject" class="btn btn-primary">Add Subject</button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="submitBtn">Create</button>
                 </div>
             </form>
         </div>
     </div>
     
-    <!-- Edit Modal -->
-    <div class="modal-overlay" id="editModal">
+    <!-- Delete Modal -->
+    <div class="modal-overlay" id="deleteModal">
         <div class="modal">
             <div class="modal-header">
-                <h3 class="modal-title">Edit Subject</h3>
-                <button class="modal-close" onclick="closeModal('editModal')">
-                    <i data-lucide="x"></i>
-                </button>
+                <h3>Confirm Delete</h3>
+                <button class="modal-close" onclick="closeDeleteModal()"><i data-lucide="x"></i></button>
             </div>
-            <form method="POST">
-                <input type="hidden" name="subject_id" id="edit_subject_id">
-                <div class="modal-body">
-                    <div class="grid grid-cols-2 gap-4">
-                        <div class="form-group">
-                            <label class="form-label required">Subject Code</label>
-                            <input type="text" name="subject_code" id="edit_subject_code" class="form-input" required>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label required">Subject Name</label>
-                            <input type="text" name="subject_name" id="edit_subject_name" class="form-input" required>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label required">Course</label>
-                        <select name="course_id" id="edit_course_id" class="form-select" required>
-                            <?php foreach ($courses as $course): ?>
-                            <option value="<?= $course['course_id'] ?>"><?= htmlspecialchars($course['course_name']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="grid grid-cols-2 gap-4">
-                        <div class="form-group">
-                            <label class="form-label required">Semester</label>
-                            <select name="semester" id="edit_semester" class="form-select" required>
-                                <?php for ($i = 1; $i <= 8; $i++): ?>
-                                <option value="<?= $i ?>">Semester <?= $i ?></option>
-                                <?php endfor; ?>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label required">Credits</label>
-                            <input type="number" name="credits" id="edit_credits" class="form-input" min="1" max="6" required>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" onclick="closeModal('editModal')">Cancel</button>
-                    <button type="submit" name="update_subject" class="btn btn-primary">Update Subject</button>
-                </div>
-            </form>
+            <div class="modal-body">
+                <p>Are you sure you want to delete <strong id="deleteName"></strong>?</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
+                <button type="button" class="btn btn-danger" onclick="confirmDelete()">Delete</button>
+            </div>
         </div>
     </div>
     
-    <style>
-        .inline { display: inline; }
-    </style>
+    <div class="toast" id="toast"></div>
     
     <script>
         lucide.createIcons();
+        let deleteId = null;
         
-        // Sidebar toggle
-        document.getElementById('menuToggle').addEventListener('click', function() {
-            document.getElementById('sidebar').classList.toggle('open');
+        function openModal(mode) {
+            document.getElementById('subjectForm').reset();
+            document.getElementById('subjectId').value = '';
+            document.getElementById('modalTitle').textContent = mode === 'add' ? 'Add New Subject' : 'Edit Subject';
+            document.getElementById('formAction').value = mode === 'add' ? 'create' : 'update';
+            document.getElementById('submitBtn').textContent = mode === 'add' ? 'Create' : 'Update';
+            document.getElementById('subjectModal').classList.add('active');
+            lucide.createIcons();
+        }
+        
+        function closeModal() { document.getElementById('subjectModal').classList.remove('active'); }
+        function closeDeleteModal() { document.getElementById('deleteModal').classList.remove('active'); deleteId = null; }
+        
+        async function editSubject(id) {
+            const formData = new FormData();
+            formData.append('ajax', '1');
+            formData.append('action', 'get');
+            formData.append('id', id);
+            
+            const response = await fetch('', { method: 'POST', body: formData });
+            const data = await response.json();
+            
+            if (data.success) {
+                const s = data.subject;
+                document.getElementById('subjectId').value = s.id;
+                document.getElementById('subject_code').value = s.subject_code;
+                document.getElementById('subject_name').value = s.subject_name;
+                document.getElementById('course_id').value = s.course_id || '';
+                document.getElementById('semester').value = s.semester || '';
+                document.getElementById('credits').value = s.credits;
+                document.getElementById('description').value = s.description || '';
+                openModal('edit');
+            } else {
+                showToast(data.message, 'error');
+            }
+        }
+        
+        function deleteSubject(id, name) {
+            deleteId = id;
+            document.getElementById('deleteName').textContent = name;
+            document.getElementById('deleteModal').classList.add('active');
+            lucide.createIcons();
+        }
+        
+        async function confirmDelete() {
+            if (!deleteId) return;
+            const formData = new FormData();
+            formData.append('ajax', '1');
+            formData.append('action', 'delete');
+            formData.append('id', deleteId);
+            
+            const response = await fetch('', { method: 'POST', body: formData });
+            const data = await response.json();
+            
+            if (data.success) {
+                showToast(data.message, 'success');
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showToast(data.message, 'error');
+            }
+            closeDeleteModal();
+        }
+        
+        async function submitForm(e) {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const response = await fetch('', { method: 'POST', body: formData });
+            const data = await response.json();
+            
+            if (data.success) {
+                showToast(data.message, 'success');
+                closeModal();
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showToast(data.message, 'error');
+            }
+        }
+        
+        function showToast(message, type) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = 'toast ' + type + ' show';
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+        
+        document.querySelectorAll('.modal-overlay').forEach(o => {
+            o.addEventListener('click', function(e) { if (e.target === this) this.classList.remove('active'); });
         });
         
-        // Modal functions
-        function openModal(id) {
-            document.getElementById(id).classList.add('active');
-            document.body.style.overflow = 'hidden';
-        }
-        
-        function closeModal(id) {
-            document.getElementById(id).classList.remove('active');
-            document.body.style.overflow = '';
-        }
-        
-        // Edit subject
-        function editSubject(subject) {
-            document.getElementById('edit_subject_id').value = subject.subject_id;
-            document.getElementById('edit_subject_code').value = subject.subject_code;
-            document.getElementById('edit_subject_name').value = subject.subject_name;
-            document.getElementById('edit_course_id').value = subject.course_id;
-            document.getElementById('edit_semester').value = subject.semester;
-            document.getElementById('edit_credits').value = subject.credits;
-            openModal('editModal');
-        }
-        
-        // Close modal on overlay click
-        document.querySelectorAll('.modal-overlay').forEach(overlay => {
-            overlay.addEventListener('click', function(e) {
-                if (e.target === this) {
-                    this.classList.remove('active');
-                    document.body.style.overflow = '';
-                }
-            });
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
         });
     </script>
 </body>

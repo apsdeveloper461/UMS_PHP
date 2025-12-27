@@ -1,668 +1,995 @@
 <?php
-/**
- * UMS - Admin User Management
- */
+require_once '../includes/config.php';
+require_once '../includes/auth.php';
 
-require_once __DIR__ . '/../config/config.php';
 requireRole('admin');
 
-$db = getDB();
-$currentUser = getCurrentUser();
+$pageTitle = 'User Management';
+$currentPage = 'users';
 
-// Handle form submissions
-$message = '';
-$error = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $action = $_POST['action'] ?? '';
+// Handle AJAX requests
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
+    header('Content-Type: application/json');
     
-    if ($action === 'create') {
-        $userId = trim($_POST['user_id'] ?? '');
-        $email = trim($_POST['email'] ?? '');
-        $password = $_POST['password'] ?? '';
-        $firstName = trim($_POST['first_name'] ?? '');
-        $lastName = trim($_POST['last_name'] ?? '');
-        $phone = trim($_POST['phone'] ?? '');
-        $role = $_POST['role'] ?? 'student';
-        $status = $_POST['status'] ?? 'active';
+    try {
+        $action = $_POST['action'] ?? '';
         
-        if (empty($userId) || empty($email) || empty($password) || empty($firstName) || empty($lastName)) {
-            $error = 'Please fill all required fields.';
-        } else {
-            try {
-                $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
-                $stmt = $db->prepare("
-                    INSERT INTO users (user_id, email, password, first_name, last_name, phone, role, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ");
-                $stmt->execute([$userId, $email, $hashedPassword, $firstName, $lastName, $phone, $role, $status]);
-                $message = 'User created successfully!';
-            } catch (PDOException $e) {
-                if (strpos($e->getMessage(), 'Duplicate entry') !== false) {
-                    $error = 'User ID or Email already exists.';
-                } else {
-                    $error = 'Error creating user: ' . $e->getMessage();
+        switch ($action) {
+            case 'create':
+                $username = trim($_POST['username'] ?? '');
+                $email = trim($_POST['email'] ?? '');
+                $password = $_POST['password'] ?? '';
+                $full_name = trim($_POST['full_name'] ?? '');
+                $role = $_POST['role'] ?? 'student';
+                
+                // Validation
+                if (empty($username) || empty($email) || empty($password) || empty($full_name)) {
+                    throw new Exception('All fields are required');
                 }
-            }
-        }
-    } elseif ($action === 'update') {
-        $id = (int)$_POST['id'];
-        $email = trim($_POST['email'] ?? '');
-        $firstName = trim($_POST['first_name'] ?? '');
-        $lastName = trim($_POST['last_name'] ?? '');
-        $phone = trim($_POST['phone'] ?? '');
-        $role = $_POST['role'] ?? 'student';
-        $status = $_POST['status'] ?? 'active';
-        $newPassword = $_POST['new_password'] ?? '';
-        
-        try {
-            if (!empty($newPassword)) {
-                $hashedPassword = password_hash($newPassword, PASSWORD_DEFAULT);
-                $stmt = $db->prepare("
-                    UPDATE users SET email = ?, first_name = ?, last_name = ?, phone = ?, role = ?, status = ?, password = ?
-                    WHERE id = ?
-                ");
-                $stmt->execute([$email, $firstName, $lastName, $phone, $role, $status, $hashedPassword, $id]);
-            } else {
-                $stmt = $db->prepare("
-                    UPDATE users SET email = ?, first_name = ?, last_name = ?, phone = ?, role = ?, status = ?
-                    WHERE id = ?
-                ");
-                $stmt->execute([$email, $firstName, $lastName, $phone, $role, $status, $id]);
-            }
-            $message = 'User updated successfully!';
-        } catch (PDOException $e) {
-            $error = 'Error updating user: ' . $e->getMessage();
-        }
-    } elseif ($action === 'delete') {
-        $id = (int)$_POST['id'];
-        if ($id === $currentUser['id']) {
-            $error = 'You cannot delete your own account.';
-        } else {
-            try {
-                $stmt = $db->prepare("DELETE FROM users WHERE id = ?");
+                
+                if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    throw new Exception('Invalid email format');
+                }
+                
+                // Check if username or email exists
+                $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ? OR email = ?");
+                $stmt->execute([$username, $email]);
+                if ($stmt->fetch()) {
+                    throw new Exception('Username or email already exists');
+                }
+                
+                // Create user
+                $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+                $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, created_at) VALUES (?, ?, ?, ?, ?, NOW())");
+                $stmt->execute([$username, $email, $hashedPassword, $full_name, $role]);
+                
+                echo json_encode(['success' => true, 'message' => 'User created successfully']);
+                break;
+                
+            case 'update':
+                $id = (int)($_POST['id'] ?? 0);
+                $username = trim($_POST['username'] ?? '');
+                $email = trim($_POST['email'] ?? '');
+                $full_name = trim($_POST['full_name'] ?? '');
+                $role = $_POST['role'] ?? 'student';
+                $password = $_POST['password'] ?? '';
+                
+                if ($id <= 0) {
+                    throw new Exception('Invalid user ID');
+                }
+                
+                // Check if username or email exists for other users
+                $stmt = $pdo->prepare("SELECT id FROM users WHERE (username = ? OR email = ?) AND id != ?");
+                $stmt->execute([$username, $email, $id]);
+                if ($stmt->fetch()) {
+                    throw new Exception('Username or email already exists');
+                }
+                
+                // Update user
+                if (!empty($password)) {
+                    $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+                    $stmt = $pdo->prepare("UPDATE users SET username = ?, email = ?, password = ?, full_name = ?, role = ? WHERE id = ?");
+                    $stmt->execute([$username, $email, $hashedPassword, $full_name, $role, $id]);
+                } else {
+                    $stmt = $pdo->prepare("UPDATE users SET username = ?, email = ?, full_name = ?, role = ? WHERE id = ?");
+                    $stmt->execute([$username, $email, $full_name, $role, $id]);
+                }
+                
+                echo json_encode(['success' => true, 'message' => 'User updated successfully']);
+                break;
+                
+            case 'delete':
+                $id = (int)($_POST['id'] ?? 0);
+                
+                if ($id <= 0) {
+                    throw new Exception('Invalid user ID');
+                }
+                
+                // Don't allow deleting self
+                if ($id === $_SESSION['user_id']) {
+                    throw new Exception('Cannot delete your own account');
+                }
+                
+                $stmt = $pdo->prepare("DELETE FROM users WHERE id = ?");
                 $stmt->execute([$id]);
-                $message = 'User deleted successfully!';
-            } catch (PDOException $e) {
-                $error = 'Error deleting user: ' . $e->getMessage();
-            }
+                
+                echo json_encode(['success' => true, 'message' => 'User deleted successfully']);
+                break;
+                
+            case 'get':
+                $id = (int)($_POST['id'] ?? 0);
+                $stmt = $pdo->prepare("SELECT id, username, email, full_name, role FROM users WHERE id = ?");
+                $stmt->execute([$id]);
+                $user = $stmt->fetch(PDO::FETCH_ASSOC);
+                
+                if (!$user) {
+                    throw new Exception('User not found');
+                }
+                
+                echo json_encode(['success' => true, 'user' => $user]);
+                break;
+                
+            default:
+                throw new Exception('Invalid action');
         }
+    } catch (Exception $e) {
+        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
     }
+    exit;
 }
 
-// Filters
-$roleFilter = $_GET['role'] ?? '';
-$statusFilter = $_GET['status'] ?? '';
+// Fetch users with pagination
+$page = (int)($_GET['page'] ?? 1);
+$limit = 10;
+$offset = ($page - 1) * $limit;
 $search = $_GET['search'] ?? '';
+$roleFilter = $_GET['role'] ?? '';
 
-$where = "WHERE 1=1";
+$where = "1=1";
 $params = [];
 
-if ($roleFilter) {
+if (!empty($search)) {
+    $where .= " AND (username LIKE ? OR email LIKE ? OR full_name LIKE ?)";
+    $searchTerm = "%$search%";
+    $params[] = $searchTerm;
+    $params[] = $searchTerm;
+    $params[] = $searchTerm;
+}
+
+if (!empty($roleFilter)) {
     $where .= " AND role = ?";
     $params[] = $roleFilter;
 }
-if ($statusFilter) {
-    $where .= " AND status = ?";
-    $params[] = $statusFilter;
-}
-if ($search) {
-    $where .= " AND (first_name LIKE ? OR last_name LIKE ? OR email LIKE ? OR user_id LIKE ?)";
-    $searchTerm = "%$search%";
-    $params = array_merge($params, [$searchTerm, $searchTerm, $searchTerm, $searchTerm]);
-}
 
-// Pagination
-$page = max(1, (int)($_GET['page'] ?? 1));
-$perPage = 15;
-$offset = ($page - 1) * $perPage;
-
-$countStmt = $db->prepare("SELECT COUNT(*) FROM users $where");
-$countStmt->execute($params);
-$totalUsers = $countStmt->fetchColumn();
-$totalPages = ceil($totalUsers / $perPage);
-
-$stmt = $db->prepare("SELECT * FROM users $where ORDER BY created_at DESC LIMIT $perPage OFFSET $offset");
+// Get total count
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE $where");
 $stmt->execute($params);
-$users = $stmt->fetchAll();
+$totalUsers = $stmt->fetchColumn();
+$totalPages = ceil($totalUsers / $limit);
 
-// Get stats
-$stmt = $db->query("SELECT role, COUNT(*) as count FROM users GROUP BY role");
-$roleStats = [];
-while ($row = $stmt->fetch()) {
-    $roleStats[$row['role']] = $row['count'];
-}
+// Get users
+$stmt = $pdo->prepare("SELECT id, username, email, full_name, role, created_at FROM users WHERE $where ORDER BY created_at DESC LIMIT $limit OFFSET $offset");
+$stmt->execute($params);
+$users = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>User Management - UMS Admin</title>
-    <link rel="stylesheet" href="../assets/css/style.css">
-    <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <title><?php echo $pageTitle; ?> - UMS Admin</title>
+    <link rel="stylesheet" href="../assets/css/variables.css">
+    <link rel="stylesheet" href="../assets/css/base.css">
+    <link rel="stylesheet" href="../assets/css/layout.css">
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <link rel="stylesheet" href="../assets/css/utilities.css">
+    <script src="https://unpkg.com/lucide@latest"></script>
     <style>
-        .modal {
-            display: none;
+        /* Modal Centering Styles */
+        .modal-overlay {
             position: fixed;
             top: 0;
             left: 0;
             right: 0;
             bottom: 0;
             background: rgba(0, 0, 0, 0.5);
-            z-index: 1000;
-            align-items: center;
+            display: none;
             justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            padding: 1rem;
         }
-        .modal.active { display: flex; }
-        .modal-content {
-            background: var(--bg-primary);
-            border-radius: var(--radius-lg);
+        
+        .modal-overlay.active {
+            display: flex;
+        }
+        
+        .modal {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            width: 100%;
             max-width: 500px;
-            width: 90%;
             max-height: 90vh;
             overflow-y: auto;
-            box-shadow: var(--shadow-xl);
+            animation: modalSlideIn 0.3s ease;
         }
+        
+        @keyframes modalSlideIn {
+            from {
+                opacity: 0;
+                transform: translateY(-20px) scale(0.95);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+        
         .modal-header {
-            padding: 1.5rem;
-            border-bottom: 1px solid var(--border-color);
             display: flex;
             justify-content: space-between;
             align-items: center;
+            padding: 1.25rem 1.5rem;
+            border-bottom: 1px solid var(--border-color);
         }
-        .modal-body { padding: 1.5rem; }
+        
+        .modal-header h3 {
+            margin: 0;
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+        
+        .modal-close {
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 0.5rem;
+            border-radius: 6px;
+            color: var(--text-secondary);
+            transition: all 0.2s;
+        }
+        
+        .modal-close:hover {
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+        }
+        
+        .modal-body {
+            padding: 1.5rem;
+        }
+        
         .modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.75rem;
             padding: 1rem 1.5rem;
             border-top: 1px solid var(--border-color);
+            background: var(--bg-secondary);
+            border-radius: 0 0 12px 12px;
+        }
+        
+        /* Form Styles */
+        .form-group {
+            margin-bottom: 1.25rem;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+            color: var(--text-primary);
+        }
+        
+        .form-group input,
+        .form-group select {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 0.95rem;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        
+        .form-group input:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.1);
+        }
+        
+        /* Table Styles */
+        .table-container {
+            background: white;
+            border-radius: 12px;
+            box-shadow: var(--shadow-sm);
+            overflow: hidden;
+        }
+        
+        .table-header {
             display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+            flex-wrap: wrap;
             gap: 1rem;
-            justify-content: flex-end;
         }
-        .form-row {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 1rem;
+        
+        .table-header h2 {
+            margin: 0;
+            font-size: 1.25rem;
         }
-        @media (max-width: 640px) {
-            .form-row { grid-template-columns: 1fr; }
+        
+        .table-actions {
+            display: flex;
+            gap: 0.75rem;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        
+        .search-box {
+            display: flex;
+            align-items: center;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 0.5rem 1rem;
+        }
+        
+        .search-box input {
+            border: none;
+            background: transparent;
+            outline: none;
+            padding: 0.25rem;
+            min-width: 150px;
+        }
+        
+        .search-box i {
+            color: var(--text-secondary);
+            width: 18px;
+            height: 18px;
+        }
+        
+        .filter-select {
+            padding: 0.625rem 1rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: white;
+            font-size: 0.9rem;
+        }
+        
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        
+        .data-table th,
+        .data-table td {
+            padding: 1rem 1.5rem;
+            text-align: left;
+        }
+        
+        .data-table th {
+            background: var(--bg-secondary);
+            font-weight: 600;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .data-table tr:not(:last-child) td {
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .data-table tr:hover td {
+            background: var(--bg-secondary);
+        }
+        
+        .user-cell {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+        
+        .user-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: var(--primary-color);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+        
+        .user-info h4 {
+            margin: 0;
+            font-size: 0.95rem;
+            font-weight: 500;
+        }
+        
+        .user-info p {
+            margin: 0;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+        
+        .role-badge {
+            padding: 0.35rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            text-transform: capitalize;
+        }
+        
+        .role-badge.admin {
+            background: #fee2e2;
+            color: #dc2626;
+        }
+        
+        .role-badge.faculty {
+            background: #dbeafe;
+            color: #2563eb;
+        }
+        
+        .role-badge.student {
+            background: #dcfce7;
+            color: #16a34a;
+        }
+        
+        .action-buttons {
+            display: flex;
+            gap: 0.5rem;
+        }
+        
+        .btn-icon {
+            padding: 0.5rem;
+            border: none;
+            background: transparent;
+            border-radius: 6px;
+            cursor: pointer;
+            color: var(--text-secondary);
+            transition: all 0.2s;
+        }
+        
+        .btn-icon:hover {
+            background: var(--bg-secondary);
+            color: var(--primary-color);
+        }
+        
+        .btn-icon.delete:hover {
+            background: #fee2e2;
+            color: #dc2626;
+        }
+        
+        /* Pagination */
+        .pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 1rem;
+            border-top: 1px solid var(--border-color);
+        }
+        
+        .pagination a,
+        .pagination span {
+            padding: 0.5rem 1rem;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            text-decoration: none;
+            color: var(--text-primary);
+            transition: all 0.2s;
+        }
+        
+        .pagination a:hover {
+            background: var(--primary-color);
+            border-color: var(--primary-color);
+            color: white;
+        }
+        
+        .pagination .active {
+            background: var(--primary-color);
+            border-color: var(--primary-color);
+            color: white;
+        }
+        
+        .pagination .disabled {
+            opacity: 0.5;
+            pointer-events: none;
+        }
+        
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 3rem;
+            color: var(--text-secondary);
+        }
+        
+        .empty-state i {
+            width: 64px;
+            height: 64px;
+            margin-bottom: 1rem;
+            opacity: 0.5;
+        }
+        
+        /* Buttons */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.75rem 1.25rem;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: none;
+        }
+        
+        .btn-primary {
+            background: var(--primary-color);
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: var(--primary-dark);
+        }
+        
+        .btn-secondary {
+            background: var(--bg-secondary);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+        
+        .btn-secondary:hover {
+            background: var(--border-color);
+        }
+        
+        .btn-danger {
+            background: #dc2626;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background: #b91c1c;
+        }
+        
+        /* Toast Notification */
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            padding: 1rem 1.5rem;
+            border-radius: 8px;
+            color: white;
+            font-weight: 500;
+            z-index: 2000;
+            animation: toastSlide 0.3s ease;
+            display: none;
+        }
+        
+        .toast.show {
+            display: block;
+        }
+        
+        .toast.success {
+            background: #16a34a;
+        }
+        
+        .toast.error {
+            background: #dc2626;
+        }
+        
+        @keyframes toastSlide {
+            from {
+                transform: translateX(100%);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+        
+        /* Responsive */
+        @media (max-width: 768px) {
+            .data-table th:nth-child(3),
+            .data-table td:nth-child(3) {
+                display: none;
+            }
+            
+            .table-header {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            
+            .table-actions {
+                flex-direction: column;
+            }
+            
+            .search-box {
+                width: 100%;
+            }
+            
+            .search-box input {
+                width: 100%;
+            }
         }
     </style>
 </head>
 <body>
-    <div class="app-layout">
+    <div class="admin-layout">
         <!-- Sidebar -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <div class="sidebar-logo">
-                    <div class="sidebar-logo-icon">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M12 14l9-5-9-5-9 5 9 5z"/>
-                            <path d="M12 14l9-5-9-5-9 5 9 5"/>
-                            <path d="M12 14l9-5-9-5-9 5 9 5z"/>
-                            <path d="M12 14v7"/>
-                            <path d="M5 9v7"/>
-                            <path d="M19 9v7"/>
-                        </svg>
-                    </div>
-                    <div class="sidebar-logo-text">
-                        <h1>UMS</h1>
-                        <span>Admin Portal</span>
-                    </div>
-                </div>
-            </div>
-
-            <nav class="sidebar-nav">
-                <div class="nav-section">
-                    <div class="nav-section-title">Main</div>
-                    <a href="dashboard.php" class="nav-item">
-                        <span class="nav-item-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <rect width="7" height="9" x="3" y="3" rx="1"/>
-                                <rect width="7" height="5" x="14" y="3" rx="1"/>
-                                <rect width="7" height="9" x="14" y="12" rx="1"/>
-                                <rect width="7" height="5" x="3" y="16" rx="1"/>
-                            </svg>
-                        </span>
-                        <span class="nav-item-text">Dashboard</span>
-                    </a>
-                </div>
-
-                <div class="nav-section">
-                    <div class="nav-section-title">Management</div>
-                    <a href="users.php" class="nav-item active">
-                        <span class="nav-item-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
-                                <circle cx="9" cy="7" r="4"/>
-                                <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
-                                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-                            </svg>
-                        </span>
-                        <span class="nav-item-text">Users</span>
-                    </a>
-                    <a href="courses.php" class="nav-item">
-                        <span class="nav-item-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
-                            </svg>
-                        </span>
-                        <span class="nav-item-text">Courses</span>
-                    </a>
-                    <a href="subjects.php" class="nav-item">
-                        <span class="nav-item-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
-                                <polyline points="14 2 14 8 20 8"/>
-                            </svg>
-                        </span>
-                        <span class="nav-item-text">Subjects</span>
-                    </a>
-                    <a href="departments.php" class="nav-item">
-                        <span class="nav-item-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <rect width="16" height="20" x="4" y="2" rx="2" ry="2"/>
-                                <path d="M9 22v-4h6v4"/>
-                            </svg>
-                        </span>
-                        <span class="nav-item-text">Departments</span>
-                    </a>
-                </div>
-
-                <div class="nav-section">
-                    <div class="nav-section-title">Reports</div>
-                    <a href="reports.php" class="nav-item">
-                        <span class="nav-item-icon">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M3 3v18h18"/>
-                                <path d="m19 9-5 5-4-4-3 3"/>
-                            </svg>
-                        </span>
-                        <span class="nav-item-text">Reports</span>
-                    </a>
-                </div>
-            </nav>
-
-            <div class="sidebar-footer">
-                <div class="sidebar-user">
-                    <img src="../assets/images/default-avatar.png" alt="Admin" class="sidebar-user-avatar">
-                    <div class="sidebar-user-info">
-                        <div class="sidebar-user-name"><?php echo htmlspecialchars($currentUser['first_name']); ?></div>
-                        <div class="sidebar-user-role">Administrator</div>
-                    </div>
-                </div>
-            </div>
-        </aside>
-
-        <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
-
+        <?php include 'includes/sidebar.php'; ?>
+        
+        <!-- Main Content -->
         <main class="main-content">
-            <?php include __DIR__ . '/../includes/components/header.php'; ?>
-
-            <div class="page-content">
+            <!-- Header -->
+            <?php include 'includes/header.php'; ?>
+            
+            <!-- Page Content -->
+            <div class="content-wrapper">
                 <div class="page-header">
-                    <div class="page-header-left">
-                        <h1>User Management</h1>
-                        <p>Manage all system users</p>
-                    </div>
-                    <div class="page-header-actions">
-                        <button class="btn btn-primary" onclick="openModal('createModal')">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <line x1="12" x2="12" y1="5" y2="19"/>
-                                <line x1="5" x2="19" y1="12" y2="12"/>
-                            </svg>
-                            Add User
-                        </button>
-                    </div>
+                    <h1>User Management</h1>
+                    <p>Manage all system users - students, faculty, and administrators</p>
                 </div>
-
-                <?php if ($message): ?>
-                <div class="alert alert-success"><?php echo htmlspecialchars($message); ?></div>
-                <?php endif; ?>
-                <?php if ($error): ?>
-                <div class="alert alert-danger"><?php echo htmlspecialchars($error); ?></div>
-                <?php endif; ?>
-
-                <!-- Stats -->
-                <div class="stats-grid stats-grid-5">
-                    <div class="stat-card">
-                        <div class="stat-content">
-                            <div class="stat-label">Total Users</div>
-                            <div class="stat-value"><?php echo $totalUsers; ?></div>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-content">
-                            <div class="stat-label">Students</div>
-                            <div class="stat-value"><?php echo $roleStats['student'] ?? 0; ?></div>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-content">
-                            <div class="stat-label">Faculty</div>
-                            <div class="stat-value"><?php echo $roleStats['faculty'] ?? 0; ?></div>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-content">
-                            <div class="stat-label">Librarians</div>
-                            <div class="stat-value"><?php echo $roleStats['librarian'] ?? 0; ?></div>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-content">
-                            <div class="stat-label">Wardens</div>
-                            <div class="stat-value"><?php echo $roleStats['warden'] ?? 0; ?></div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Filters -->
-                <div class="card mt-6">
-                    <div class="card-body">
-                        <form class="flex flex-wrap gap-4 items-end" method="GET">
-                            <div class="form-group mb-0" style="flex: 1; min-width: 200px;">
-                                <label class="form-label">Search</label>
-                                <input type="text" name="search" class="form-control" placeholder="Name, Email, User ID..." value="<?php echo htmlspecialchars($search); ?>">
-                            </div>
-                            <div class="form-group mb-0">
-                                <label class="form-label">Role</label>
-                                <select name="role" class="form-select">
-                                    <option value="">All Roles</option>
-                                    <option value="student" <?php echo $roleFilter === 'student' ? 'selected' : ''; ?>>Student</option>
-                                    <option value="faculty" <?php echo $roleFilter === 'faculty' ? 'selected' : ''; ?>>Faculty</option>
-                                    <option value="librarian" <?php echo $roleFilter === 'librarian' ? 'selected' : ''; ?>>Librarian</option>
-                                    <option value="warden" <?php echo $roleFilter === 'warden' ? 'selected' : ''; ?>>Warden</option>
-                                    <option value="admin" <?php echo $roleFilter === 'admin' ? 'selected' : ''; ?>>Admin</option>
-                                </select>
-                            </div>
-                            <div class="form-group mb-0">
-                                <label class="form-label">Status</label>
-                                <select name="status" class="form-select">
-                                    <option value="">All Status</option>
-                                    <option value="active" <?php echo $statusFilter === 'active' ? 'selected' : ''; ?>>Active</option>
-                                    <option value="inactive" <?php echo $statusFilter === 'inactive' ? 'selected' : ''; ?>>Inactive</option>
-                                    <option value="suspended" <?php echo $statusFilter === 'suspended' ? 'selected' : ''; ?>>Suspended</option>
-                                </select>
-                            </div>
-                            <button type="submit" class="btn btn-primary">Filter</button>
-                            <a href="users.php" class="btn btn-secondary">Reset</a>
-                        </form>
-                    </div>
-                </div>
-
+                
                 <!-- Users Table -->
-                <div class="card mt-6">
-                    <div class="card-body p-0">
-                        <div class="table-container">
-                            <table class="table">
-                                <thead>
-                                    <tr>
-                                        <th>User</th>
-                                        <th>User ID</th>
-                                        <th>Role</th>
-                                        <th>Status</th>
-                                        <th>Created</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach ($users as $user): ?>
+                <div class="table-container">
+                    <div class="table-header">
+                        <h2>All Users (<?php echo $totalUsers; ?>)</h2>
+                        <div class="table-actions">
+                            <form action="" method="GET" class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" name="search" placeholder="Search users..." value="<?php echo htmlspecialchars($search); ?>">
+                            </form>
+                            <select class="filter-select" onchange="filterByRole(this.value)">
+                                <option value="">All Roles</option>
+                                <option value="admin" <?php echo $roleFilter === 'admin' ? 'selected' : ''; ?>>Admin</option>
+                                <option value="faculty" <?php echo $roleFilter === 'faculty' ? 'selected' : ''; ?>>Faculty</option>
+                                <option value="student" <?php echo $roleFilter === 'student' ? 'selected' : ''; ?>>Student</option>
+                            </select>
+                            <button class="btn btn-primary" onclick="openModal('add')">
+                                <i data-lucide="plus"></i>
+                                Add User
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <?php if (empty($users)): ?>
+                        <div class="empty-state">
+                            <i data-lucide="users"></i>
+                            <h3>No users found</h3>
+                            <p>Try adjusting your search or filter criteria</p>
+                        </div>
+                    <?php else: ?>
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>User</th>
+                                    <th>Role</th>
+                                    <th>Email</th>
+                                    <th>Joined</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($users as $user): ?>
                                     <tr>
                                         <td>
-                                            <div class="flex items-center gap-3">
-                                                <img src="../assets/images/default-avatar.png" alt="Avatar" class="avatar avatar-sm">
-                                                <div>
-                                                    <div class="font-medium"><?php echo htmlspecialchars($user['first_name'] . ' ' . $user['last_name']); ?></div>
-                                                    <div class="text-sm text-muted"><?php echo htmlspecialchars($user['email']); ?></div>
+                                            <div class="user-cell">
+                                                <div class="user-avatar">
+                                                    <?php echo strtoupper(substr($user['full_name'], 0, 1)); ?>
+                                                </div>
+                                                <div class="user-info">
+                                                    <h4><?php echo htmlspecialchars($user['full_name']); ?></h4>
+                                                    <p>@<?php echo htmlspecialchars($user['username']); ?></p>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td><code><?php echo htmlspecialchars($user['user_id']); ?></code></td>
                                         <td>
-                                            <span class="badge badge-<?php 
-                                                echo match($user['role']) {
-                                                    'admin' => 'danger',
-                                                    'faculty' => 'primary',
-                                                    'student' => 'success',
-                                                    'librarian' => 'warning',
-                                                    'warden' => 'info',
-                                                    default => 'gray'
-                                                };
-                                            ?>"><?php echo ucfirst($user['role']); ?></span>
+                                            <span class="role-badge <?php echo $user['role']; ?>">
+                                                <?php echo $user['role']; ?>
+                                            </span>
                                         </td>
+                                        <td><?php echo htmlspecialchars($user['email']); ?></td>
+                                        <td><?php echo date('M d, Y', strtotime($user['created_at'])); ?></td>
                                         <td>
-                                            <span class="badge badge-<?php 
-                                                echo match($user['status']) {
-                                                    'active' => 'success',
-                                                    'inactive' => 'gray',
-                                                    'suspended' => 'danger',
-                                                    default => 'gray'
-                                                };
-                                            ?>"><?php echo ucfirst($user['status']); ?></span>
-                                        </td>
-                                        <td><?php echo formatDate($user['created_at']); ?></td>
-                                        <td>
-                                            <div class="flex gap-2">
-                                                <button class="btn btn-ghost btn-sm" onclick="editUser(<?php echo htmlspecialchars(json_encode($user)); ?>)">
-                                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                                                        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                                                    </svg>
+                                            <div class="action-buttons">
+                                                <button class="btn-icon" onclick="editUser(<?php echo $user['id']; ?>)" title="Edit">
+                                                    <i data-lucide="edit-2"></i>
                                                 </button>
-                                                <?php if ($user['id'] !== $currentUser['id']): ?>
-                                                <form method="POST" class="inline" onsubmit="return confirm('Are you sure you want to delete this user?');">
-                                                    <input type="hidden" name="action" value="delete">
-                                                    <input type="hidden" name="id" value="<?php echo $user['id']; ?>">
-                                                    <button type="submit" class="btn btn-ghost btn-sm text-danger">
-                                                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                                            <path d="M3 6h18"/>
-                                                            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-                                                            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-                                                        </svg>
+                                                <?php if ($user['id'] !== $_SESSION['user_id']): ?>
+                                                    <button class="btn-icon delete" onclick="deleteUser(<?php echo $user['id']; ?>, '<?php echo htmlspecialchars($user['full_name']); ?>')" title="Delete">
+                                                        <i data-lucide="trash-2"></i>
                                                     </button>
-                                                </form>
                                                 <?php endif; ?>
                                             </div>
                                         </td>
                                     </tr>
-                                    <?php endforeach; ?>
-                                    <?php if (empty($users)): ?>
-                                    <tr>
-                                        <td colspan="6" class="text-center text-muted py-8">No users found</td>
-                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                        
+                        <!-- Pagination -->
+                        <?php if ($totalPages > 1): ?>
+                            <div class="pagination">
+                                <?php if ($page > 1): ?>
+                                    <a href="?page=<?php echo $page - 1; ?>&search=<?php echo urlencode($search); ?>&role=<?php echo urlencode($roleFilter); ?>">
+                                        <i data-lucide="chevron-left"></i>
+                                    </a>
+                                <?php else: ?>
+                                    <span class="disabled"><i data-lucide="chevron-left"></i></span>
+                                <?php endif; ?>
+                                
+                                <?php for ($i = max(1, $page - 2); $i <= min($totalPages, $page + 2); $i++): ?>
+                                    <?php if ($i == $page): ?>
+                                        <span class="active"><?php echo $i; ?></span>
+                                    <?php else: ?>
+                                        <a href="?page=<?php echo $i; ?>&search=<?php echo urlencode($search); ?>&role=<?php echo urlencode($roleFilter); ?>">
+                                            <?php echo $i; ?>
+                                        </a>
                                     <?php endif; ?>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Pagination -->
-                <?php if ($totalPages > 1): ?>
-                <div class="flex justify-center mt-6">
-                    <div class="flex gap-2">
-                        <?php if ($page > 1): ?>
-                        <a href="?page=<?php echo $page - 1; ?>&role=<?php echo urlencode($roleFilter); ?>&status=<?php echo urlencode($statusFilter); ?>&search=<?php echo urlencode($search); ?>" class="btn btn-secondary btn-sm">Prev</a>
+                                <?php endfor; ?>
+                                
+                                <?php if ($page < $totalPages): ?>
+                                    <a href="?page=<?php echo $page + 1; ?>&search=<?php echo urlencode($search); ?>&role=<?php echo urlencode($roleFilter); ?>">
+                                        <i data-lucide="chevron-right"></i>
+                                    </a>
+                                <?php else: ?>
+                                    <span class="disabled"><i data-lucide="chevron-right"></i></span>
+                                <?php endif; ?>
+                            </div>
                         <?php endif; ?>
-                        
-                        <?php for ($i = max(1, $page - 2); $i <= min($totalPages, $page + 2); $i++): ?>
-                        <a href="?page=<?php echo $i; ?>&role=<?php echo urlencode($roleFilter); ?>&status=<?php echo urlencode($statusFilter); ?>&search=<?php echo urlencode($search); ?>" 
-                           class="btn btn-<?php echo $i === $page ? 'primary' : 'secondary'; ?> btn-sm"><?php echo $i; ?></a>
-                        <?php endfor; ?>
-                        
-                        <?php if ($page < $totalPages): ?>
-                        <a href="?page=<?php echo $page + 1; ?>&role=<?php echo urlencode($roleFilter); ?>&status=<?php echo urlencode($statusFilter); ?>&search=<?php echo urlencode($search); ?>" class="btn btn-secondary btn-sm">Next</a>
-                        <?php endif; ?>
-                    </div>
+                    <?php endif; ?>
                 </div>
-                <?php endif; ?>
             </div>
         </main>
     </div>
-
-    <!-- Create User Modal -->
-    <div class="modal" id="createModal">
-        <div class="modal-content">
+    
+    <!-- Add/Edit User Modal -->
+    <div class="modal-overlay" id="userModal">
+        <div class="modal">
             <div class="modal-header">
-                <h3>Add New User</h3>
-                <button class="btn btn-ghost btn-sm" onclick="closeModal('createModal')">&times;</button>
+                <h3 id="modalTitle">Add New User</h3>
+                <button class="modal-close" onclick="closeModal()">
+                    <i data-lucide="x"></i>
+                </button>
             </div>
-            <form method="POST">
-                <input type="hidden" name="action" value="create">
+            <form id="userForm" onsubmit="submitForm(event)">
                 <div class="modal-body">
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label class="form-label">First Name *</label>
-                            <input type="text" name="first_name" class="form-control" required>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Last Name *</label>
-                            <input type="text" name="last_name" class="form-control" required>
-                        </div>
+                    <input type="hidden" name="ajax" value="1">
+                    <input type="hidden" name="action" id="formAction" value="create">
+                    <input type="hidden" name="id" id="userId" value="">
+                    
+                    <div class="form-group">
+                        <label for="full_name">Full Name *</label>
+                        <input type="text" id="full_name" name="full_name" required>
                     </div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label class="form-label">User ID *</label>
-                            <input type="text" name="user_id" class="form-control" required placeholder="e.g., STU2024001">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Email *</label>
-                            <input type="email" name="email" class="form-control" required>
-                        </div>
+                    
+                    <div class="form-group">
+                        <label for="username">Username *</label>
+                        <input type="text" id="username" name="username" required>
                     </div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label class="form-label">Password *</label>
-                            <input type="password" name="password" class="form-control" required minlength="6">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Phone</label>
-                            <input type="text" name="phone" class="form-control">
-                        </div>
+                    
+                    <div class="form-group">
+                        <label for="email">Email *</label>
+                        <input type="email" id="email" name="email" required>
                     </div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label class="form-label">Role *</label>
-                            <select name="role" class="form-select" required>
-                                <option value="student">Student</option>
-                                <option value="faculty">Faculty</option>
-                                <option value="librarian">Librarian</option>
-                                <option value="warden">Warden</option>
-                                <option value="admin">Admin</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Status</label>
-                            <select name="status" class="form-select">
-                                <option value="active">Active</option>
-                                <option value="inactive">Inactive</option>
-                            </select>
-                        </div>
+                    
+                    <div class="form-group">
+                        <label for="password">Password <span id="passwordHint">*</span></label>
+                        <input type="password" id="password" name="password">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="role">Role *</label>
+                        <select id="role" name="role" required>
+                            <option value="student">Student</option>
+                            <option value="faculty">Faculty</option>
+                            <option value="admin">Admin</option>
+                        </select>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" onclick="closeModal('createModal')">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Create User</button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="submitBtn">Create User</button>
                 </div>
             </form>
         </div>
     </div>
-
-    <!-- Edit User Modal -->
-    <div class="modal" id="editModal">
-        <div class="modal-content">
+    
+    <!-- Delete Confirmation Modal -->
+    <div class="modal-overlay" id="deleteModal">
+        <div class="modal">
             <div class="modal-header">
-                <h3>Edit User</h3>
-                <button class="btn btn-ghost btn-sm" onclick="closeModal('editModal')">&times;</button>
+                <h3>Confirm Delete</h3>
+                <button class="modal-close" onclick="closeDeleteModal()">
+                    <i data-lucide="x"></i>
+                </button>
             </div>
-            <form method="POST">
-                <input type="hidden" name="action" value="update">
-                <input type="hidden" name="id" id="edit_id">
-                <div class="modal-body">
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label class="form-label">First Name *</label>
-                            <input type="text" name="first_name" id="edit_first_name" class="form-control" required>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Last Name *</label>
-                            <input type="text" name="last_name" id="edit_last_name" class="form-control" required>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Email *</label>
-                        <input type="email" name="email" id="edit_email" class="form-control" required>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Phone</label>
-                        <input type="text" name="phone" id="edit_phone" class="form-control">
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label class="form-label">Role *</label>
-                            <select name="role" id="edit_role" class="form-select" required>
-                                <option value="student">Student</option>
-                                <option value="faculty">Faculty</option>
-                                <option value="librarian">Librarian</option>
-                                <option value="warden">Warden</option>
-                                <option value="admin">Admin</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Status</label>
-                            <select name="status" id="edit_status" class="form-select">
-                                <option value="active">Active</option>
-                                <option value="inactive">Inactive</option>
-                                <option value="suspended">Suspended</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">New Password (leave blank to keep current)</label>
-                        <input type="password" name="new_password" class="form-control" minlength="6">
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" onclick="closeModal('editModal')">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Update User</button>
-                </div>
-            </form>
+            <div class="modal-body">
+                <p>Are you sure you want to delete <strong id="deleteUserName"></strong>?</p>
+                <p class="text-muted">This action cannot be undone.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
+                <button type="button" class="btn btn-danger" onclick="confirmDelete()">Delete</button>
+            </div>
         </div>
     </div>
-
+    
+    <!-- Toast Notification -->
+    <div class="toast" id="toast"></div>
+    
     <script>
-    function toggleSidebar() {
-        document.getElementById('sidebar').classList.toggle('open');
-    }
-
-    function openModal(id) {
-        document.getElementById(id).classList.add('active');
-    }
-
-    function closeModal(id) {
-        document.getElementById(id).classList.remove('active');
-    }
-
-    function editUser(user) {
-        document.getElementById('edit_id').value = user.id;
-        document.getElementById('edit_first_name').value = user.first_name;
-        document.getElementById('edit_last_name').value = user.last_name;
-        document.getElementById('edit_email').value = user.email;
-        document.getElementById('edit_phone').value = user.phone || '';
-        document.getElementById('edit_role').value = user.role;
-        document.getElementById('edit_status').value = user.status;
-        openModal('editModal');
-    }
-
-    // Close modal on outside click
-    document.querySelectorAll('.modal').forEach(modal => {
-        modal.addEventListener('click', (e) => {
-            if (e.target === modal) {
-                modal.classList.remove('active');
+        // Initialize Lucide icons
+        lucide.createIcons();
+        
+        let deleteUserId = null;
+        
+        // Modal functions
+        function openModal(mode, userId = null) {
+            const modal = document.getElementById('userModal');
+            const title = document.getElementById('modalTitle');
+            const action = document.getElementById('formAction');
+            const submitBtn = document.getElementById('submitBtn');
+            const passwordField = document.getElementById('password');
+            const passwordHint = document.getElementById('passwordHint');
+            
+            // Reset form
+            document.getElementById('userForm').reset();
+            document.getElementById('userId').value = '';
+            
+            if (mode === 'add') {
+                title.textContent = 'Add New User';
+                action.value = 'create';
+                submitBtn.textContent = 'Create User';
+                passwordField.required = true;
+                passwordHint.textContent = '*';
+            } else {
+                title.textContent = 'Edit User';
+                action.value = 'update';
+                submitBtn.textContent = 'Update User';
+                passwordField.required = false;
+                passwordHint.textContent = '(leave blank to keep current)';
+            }
+            
+            modal.classList.add('active');
+            lucide.createIcons();
+        }
+        
+        function closeModal() {
+            document.getElementById('userModal').classList.remove('active');
+        }
+        
+        function closeDeleteModal() {
+            document.getElementById('deleteModal').classList.remove('active');
+            deleteUserId = null;
+        }
+        
+        // Edit user
+        async function editUser(id) {
+            try {
+                const formData = new FormData();
+                formData.append('ajax', '1');
+                formData.append('action', 'get');
+                formData.append('id', id);
+                
+                const response = await fetch('', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    const user = data.user;
+                    document.getElementById('userId').value = user.id;
+                    document.getElementById('full_name').value = user.full_name;
+                    document.getElementById('username').value = user.username;
+                    document.getElementById('email').value = user.email;
+                    document.getElementById('role').value = user.role;
+                    document.getElementById('password').value = '';
+                    
+                    openModal('edit');
+                } else {
+                    showToast(data.message, 'error');
+                }
+            } catch (error) {
+                showToast('Error loading user data', 'error');
+            }
+        }
+        
+        // Delete user
+        function deleteUser(id, name) {
+            deleteUserId = id;
+            document.getElementById('deleteUserName').textContent = name;
+            document.getElementById('deleteModal').classList.add('active');
+            lucide.createIcons();
+        }
+        
+        async function confirmDelete() {
+            if (!deleteUserId) return;
+            
+            try {
+                const formData = new FormData();
+                formData.append('ajax', '1');
+                formData.append('action', 'delete');
+                formData.append('id', deleteUserId);
+                
+                const response = await fetch('', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    showToast(data.message, 'success');
+                    setTimeout(() => location.reload(), 1000);
+                } else {
+                    showToast(data.message, 'error');
+                }
+            } catch (error) {
+                showToast('Error deleting user', 'error');
+            }
+            
+            closeDeleteModal();
+        }
+        
+        // Submit form
+        async function submitForm(e) {
+            e.preventDefault();
+            
+            const formData = new FormData(e.target);
+            
+            try {
+                const response = await fetch('', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.success) {
+                    showToast(data.message, 'success');
+                    closeModal();
+                    setTimeout(() => location.reload(), 1000);
+                } else {
+                    showToast(data.message, 'error');
+                }
+            } catch (error) {
+                showToast('Error saving user', 'error');
+            }
+        }
+        
+        // Filter by role
+        function filterByRole(role) {
+            const url = new URL(window.location.href);
+            if (role) {
+                url.searchParams.set('role', role);
+            } else {
+                url.searchParams.delete('role');
+            }
+            url.searchParams.delete('page');
+            window.location.href = url.toString();
+        }
+        
+        // Toast notification
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = 'toast ' + type + ' show';
+            
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 3000);
+        }
+        
+        // Close modal on overlay click
+        document.querySelectorAll('.modal-overlay').forEach(overlay => {
+            overlay.addEventListener('click', function(e) {
+                if (e.target === this) {
+                    this.classList.remove('active');
+                }
+            });
+        });
+        
+        // Close modal on Escape key
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                document.querySelectorAll('.modal-overlay.active').forEach(modal => {
+                    modal.classList.remove('active');
+                });
             }
         });
-    });
     </script>
 </body>
 </html>

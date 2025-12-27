@@ -98,6 +98,12 @@
     --text-muted: var(--gray-400);
     --text-inverse: var(--white);
     --text-link: var(--primary-600);
+    
+    /* ==================== ALIAS VARIABLES ==================== */
+    --primary-color: var(--primary-600);
+    --primary-dark: var(--primary-700);
+    --primary-rgb: 37, 99, 235;
+    --border-color: var(--gray-200);
     --text-link-hover: var(--primary-700);
 
     /* ==================== BORDER COLORS ==================== */

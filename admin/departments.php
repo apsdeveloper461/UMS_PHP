@@ -1,423 +1,597 @@
 <?php
-require_once '../config.php';
-require_once '../includes/Auth.php';
+require_once '../includes/config.php';
+require_once '../includes/auth.php';
 
-$auth = new Auth();
-$auth->requireRole('admin');
+requireRole('admin');
 
-// Get all departments with stats
-$stmt = $pdo->query("
-    SELECT 
-        d.*,
-        (SELECT COUNT(*) FROM courses WHERE department_id = d.department_id) as course_count,
-        (SELECT COUNT(*) FROM faculty_details WHERE department_id = d.department_id) as faculty_count,
-        (SELECT u.first_name FROM users u JOIN faculty_details fd ON u.user_id = fd.user_id WHERE fd.department_id = d.department_id AND fd.designation = 'Professor' LIMIT 1) as hod_name
-    FROM departments d
-    ORDER BY d.department_name
-");
-$departments = $stmt->fetchAll();
+$pageTitle = 'Department Management';
+$currentPage = 'departments';
 
-// Handle form submissions
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (isset($_POST['add_department'])) {
-        $dept_code = trim($_POST['department_code']);
-        $dept_name = trim($_POST['department_name']);
-        $description = trim($_POST['description'] ?? '');
-        
-        try {
-            $stmt = $pdo->prepare("INSERT INTO departments (department_code, department_name, description) VALUES (?, ?, ?)");
-            $stmt->execute([$dept_code, $dept_name, $description]);
-            $success = "Department added successfully!";
-            header("Location: departments.php?success=1");
-            exit;
-        } catch (Exception $e) {
-            $error = "Error adding department: " . $e->getMessage();
-        }
-    }
+// Handle AJAX requests
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
+    header('Content-Type: application/json');
     
-    if (isset($_POST['update_department'])) {
-        $dept_id = $_POST['department_id'];
-        $dept_code = trim($_POST['department_code']);
-        $dept_name = trim($_POST['department_name']);
-        $description = trim($_POST['description'] ?? '');
+    try {
+        $action = $_POST['action'] ?? '';
         
-        try {
-            $stmt = $pdo->prepare("UPDATE departments SET department_code = ?, department_name = ?, description = ? WHERE department_id = ?");
-            $stmt->execute([$dept_code, $dept_name, $description, $dept_id]);
-            $success = "Department updated successfully!";
-            header("Location: departments.php?success=1");
-            exit;
-        } catch (Exception $e) {
-            $error = "Error updating department: " . $e->getMessage();
+        switch ($action) {
+            case 'create':
+                $department_code = trim($_POST['department_code'] ?? '');
+                $department_name = trim($_POST['department_name'] ?? '');
+                $head_id = (int)($_POST['head_id'] ?? 0);
+                $description = trim($_POST['description'] ?? '');
+                
+                if (empty($department_code) || empty($department_name)) {
+                    throw new Exception('Department code and name are required');
+                }
+                
+                $stmt = $pdo->prepare("SELECT id FROM departments WHERE department_code = ?");
+                $stmt->execute([$department_code]);
+                if ($stmt->fetch()) {
+                    throw new Exception('Department code already exists');
+                }
+                
+                $stmt = $pdo->prepare("INSERT INTO departments (department_code, department_name, head_id, description, created_at) VALUES (?, ?, ?, ?, NOW())");
+                $stmt->execute([$department_code, $department_name, $head_id ?: null, $description]);
+                
+                echo json_encode(['success' => true, 'message' => 'Department created successfully']);
+                break;
+                
+            case 'update':
+                $id = (int)($_POST['id'] ?? 0);
+                $department_code = trim($_POST['department_code'] ?? '');
+                $department_name = trim($_POST['department_name'] ?? '');
+                $head_id = (int)($_POST['head_id'] ?? 0);
+                $description = trim($_POST['description'] ?? '');
+                
+                if ($id <= 0) throw new Exception('Invalid department ID');
+                
+                $stmt = $pdo->prepare("SELECT id FROM departments WHERE department_code = ? AND id != ?");
+                $stmt->execute([$department_code, $id]);
+                if ($stmt->fetch()) {
+                    throw new Exception('Department code already exists');
+                }
+                
+                $stmt = $pdo->prepare("UPDATE departments SET department_code = ?, department_name = ?, head_id = ?, description = ? WHERE id = ?");
+                $stmt->execute([$department_code, $department_name, $head_id ?: null, $description, $id]);
+                
+                echo json_encode(['success' => true, 'message' => 'Department updated successfully']);
+                break;
+                
+            case 'delete':
+                $id = (int)($_POST['id'] ?? 0);
+                if ($id <= 0) throw new Exception('Invalid department ID');
+                
+                $stmt = $pdo->prepare("DELETE FROM departments WHERE id = ?");
+                $stmt->execute([$id]);
+                
+                echo json_encode(['success' => true, 'message' => 'Department deleted successfully']);
+                break;
+                
+            case 'get':
+                $id = (int)($_POST['id'] ?? 0);
+                $stmt = $pdo->prepare("SELECT * FROM departments WHERE id = ?");
+                $stmt->execute([$id]);
+                $department = $stmt->fetch(PDO::FETCH_ASSOC);
+                
+                if (!$department) throw new Exception('Department not found');
+                
+                echo json_encode(['success' => true, 'department' => $department]);
+                break;
+                
+            default:
+                throw new Exception('Invalid action');
         }
+    } catch (Exception $e) {
+        echo json_encode(['success' => false, 'message' => $e->getMessage()]);
     }
-    
-    if (isset($_POST['delete_department'])) {
-        $dept_id = $_POST['department_id'];
-        
-        try {
-            $stmt = $pdo->prepare("DELETE FROM departments WHERE department_id = ?");
-            $stmt->execute([$dept_id]);
-            $success = "Department deleted successfully!";
-            header("Location: departments.php?success=1");
-            exit;
-        } catch (Exception $e) {
-            $error = "Cannot delete department. It may have associated courses or faculty.";
-        }
-    }
+    exit;
 }
+
+// Fetch faculty for dropdown
+$stmt = $pdo->query("SELECT id, full_name FROM users WHERE role = 'faculty' ORDER BY full_name");
+$faculty = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Fetch departments
+$page = (int)($_GET['page'] ?? 1);
+$limit = 10;
+$offset = ($page - 1) * $limit;
+$search = $_GET['search'] ?? '';
+
+$where = "1=1";
+$params = [];
+
+if (!empty($search)) {
+    $where .= " AND (d.department_code LIKE ? OR d.department_name LIKE ?)";
+    $searchTerm = "%$search%";
+    $params[] = $searchTerm;
+    $params[] = $searchTerm;
+}
+
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM departments d WHERE $where");
+$stmt->execute($params);
+$totalDepartments = $stmt->fetchColumn();
+$totalPages = ceil($totalDepartments / $limit);
+
+$stmt = $pdo->prepare("
+    SELECT d.*, u.full_name as head_name 
+    FROM departments d 
+    LEFT JOIN users u ON d.head_id = u.id 
+    WHERE $where 
+    ORDER BY d.created_at DESC 
+    LIMIT $limit OFFSET $offset
+");
+$stmt->execute($params);
+$departments = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Departments - UMS Admin</title>
+    <title><?php echo $pageTitle; ?> - UMS Admin</title>
     <link rel="stylesheet" href="../assets/css/variables.css">
-    <link rel="stylesheet" href="../assets/css/style.css">
-    <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <link rel="stylesheet" href="../assets/css/base.css">
+    <link rel="stylesheet" href="../assets/css/layout.css">
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <link rel="stylesheet" href="../assets/css/utilities.css">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.5);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            padding: 1rem;
+        }
+        
+        .modal-overlay.active { display: flex; }
+        
+        .modal {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            width: 100%;
+            max-width: 500px;
+            max-height: 90vh;
+            overflow-y: auto;
+            animation: modalSlideIn 0.3s ease;
+        }
+        
+        @keyframes modalSlideIn {
+            from { opacity: 0; transform: translateY(-20px) scale(0.95); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1.25rem 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .modal-header h3 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+        
+        .modal-close {
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 0.5rem;
+            border-radius: 6px;
+            color: var(--text-secondary);
+        }
+        
+        .modal-close:hover { background: var(--bg-secondary); }
+        
+        .modal-body { padding: 1.5rem; }
+        
+        .modal-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.75rem;
+            padding: 1rem 1.5rem;
+            border-top: 1px solid var(--border-color);
+            background: var(--bg-secondary);
+            border-radius: 0 0 12px 12px;
+        }
+        
+        .form-group { margin-bottom: 1.25rem; }
+        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
+        .form-group input, .form-group select, .form-group textarea {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 0.95rem;
+        }
+        .form-group textarea { resize: vertical; min-height: 80px; }
+        .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+            outline: none;
+            border-color: var(--primary-color);
+        }
+        
+        .table-container {
+            background: white;
+            border-radius: 12px;
+            box-shadow: var(--shadow-sm);
+            overflow: hidden;
+        }
+        
+        .table-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+            flex-wrap: wrap;
+            gap: 1rem;
+        }
+        
+        .table-header h2 { margin: 0; font-size: 1.25rem; }
+        
+        .table-actions { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; }
+        
+        .search-box {
+            display: flex;
+            align-items: center;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 0.5rem 1rem;
+        }
+        
+        .search-box input {
+            border: none;
+            background: transparent;
+            outline: none;
+            padding: 0.25rem;
+            min-width: 150px;
+        }
+        
+        .search-box i { color: var(--text-secondary); width: 18px; height: 18px; }
+        
+        .data-table { width: 100%; border-collapse: collapse; }
+        .data-table th, .data-table td { padding: 1rem 1.5rem; text-align: left; }
+        .data-table th {
+            background: var(--bg-secondary);
+            font-weight: 600;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            text-transform: uppercase;
+        }
+        .data-table tr:not(:last-child) td { border-bottom: 1px solid var(--border-color); }
+        .data-table tr:hover td { background: var(--bg-secondary); }
+        
+        .action-buttons { display: flex; gap: 0.5rem; }
+        
+        .btn-icon {
+            padding: 0.5rem;
+            border: none;
+            background: transparent;
+            border-radius: 6px;
+            cursor: pointer;
+            color: var(--text-secondary);
+        }
+        
+        .btn-icon:hover { background: var(--bg-secondary); color: var(--primary-color); }
+        .btn-icon.delete:hover { background: #fee2e2; color: #dc2626; }
+        
+        .pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 1rem;
+            border-top: 1px solid var(--border-color);
+        }
+        
+        .pagination a, .pagination span {
+            padding: 0.5rem 1rem;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            text-decoration: none;
+            color: var(--text-primary);
+        }
+        
+        .pagination a:hover, .pagination .active {
+            background: var(--primary-color);
+            border-color: var(--primary-color);
+            color: white;
+        }
+        
+        .empty-state { text-align: center; padding: 3rem; color: var(--text-secondary); }
+        .empty-state i { width: 64px; height: 64px; margin-bottom: 1rem; opacity: 0.5; }
+        
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.75rem 1.25rem;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 500;
+            cursor: pointer;
+            border: none;
+        }
+        
+        .btn-primary { background: var(--primary-color); color: white; }
+        .btn-secondary { background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); }
+        .btn-danger { background: #dc2626; color: white; }
+        
+        .toast {
+            position: fixed;
+            bottom: 2rem;
+            right: 2rem;
+            padding: 1rem 1.5rem;
+            border-radius: 8px;
+            color: white;
+            font-weight: 500;
+            z-index: 2000;
+            display: none;
+        }
+        
+        .toast.show { display: block; animation: toastSlide 0.3s ease; }
+        .toast.success { background: #16a34a; }
+        .toast.error { background: #dc2626; }
+        
+        @keyframes toastSlide {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+    </style>
 </head>
 <body>
-    <div class="dashboard-layout">
-        <!-- Sidebar -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <a href="dashboard.php" class="logo">
-                    <div class="logo-icon">
-                        <i data-lucide="graduation-cap"></i>
-                    </div>
-                    <span class="logo-text">UMS Admin</span>
-                </a>
-            </div>
-            
-            <nav class="sidebar-nav">
-                <ul>
-                    <li>
-                        <a href="dashboard.php">
-                            <i data-lucide="layout-dashboard"></i>
-                            <span>Dashboard</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="users.php">
-                            <i data-lucide="users"></i>
-                            <span>Users</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="courses.php">
-                            <i data-lucide="book-open"></i>
-                            <span>Courses</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="subjects.php">
-                            <i data-lucide="file-text"></i>
-                            <span>Subjects</span>
-                        </a>
-                    </li>
-                    <li class="active">
-                        <a href="departments.php">
-                            <i data-lucide="building"></i>
-                            <span>Departments</span>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            
-            <div class="sidebar-footer">
-                <a href="../api/auth/logout.php" class="logout-btn">
-                    <i data-lucide="log-out"></i>
-                    <span>Logout</span>
-                </a>
-            </div>
-        </aside>
+    <div class="admin-layout">
+        <?php include 'includes/sidebar.php'; ?>
         
-        <!-- Main Content -->
         <main class="main-content">
-            <header class="top-header">
-                <button class="menu-toggle" id="menuToggle">
-                    <i data-lucide="menu"></i>
-                </button>
-                
-                <div class="header-right">
-                    <div class="user-menu">
-                        <img src="../assets/images/default-avatar.png" alt="User" class="user-avatar">
-                        <span class="user-name"><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                    </div>
-                </div>
-            </header>
+            <?php include 'includes/header.php'; ?>
             
             <div class="content-wrapper">
                 <div class="page-header">
-                    <div class="page-title">
-                        <h1>Departments</h1>
-                        <p class="text-muted">Manage university departments</p>
-                    </div>
-                    <button class="btn btn-primary" onclick="openModal('addModal')">
-                        <i data-lucide="plus"></i>
-                        Add Department
-                    </button>
+                    <h1>Department Management</h1>
+                    <p>Manage all academic departments</p>
                 </div>
                 
-                <?php if (isset($success) || isset($_GET['success'])): ?>
-                <div class="alert alert-success">
-                    <i data-lucide="check-circle"></i>
-                    <?= $success ?? 'Operation completed successfully!' ?>
-                </div>
-                <?php endif; ?>
-                
-                <?php if (isset($error)): ?>
-                <div class="alert alert-error">
-                    <i data-lucide="alert-circle"></i>
-                    <?= $error ?>
-                </div>
-                <?php endif; ?>
-                
-                <!-- Departments Grid -->
-                <?php if (empty($departments)): ?>
-                <div class="card">
-                    <div class="card-body">
-                        <div class="empty-state">
-                            <i data-lucide="building" style="width: 48px; height: 48px;"></i>
-                            <h3>No Departments Found</h3>
-                            <p class="text-muted">Add your first department to get started.</p>
-                            <button class="btn btn-primary" onclick="openModal('addModal')">
-                                <i data-lucide="plus"></i>
-                                Add Department
+                <div class="table-container">
+                    <div class="table-header">
+                        <h2>All Departments (<?php echo $totalDepartments; ?>)</h2>
+                        <div class="table-actions">
+                            <form action="" method="GET" class="search-box">
+                                <i data-lucide="search"></i>
+                                <input type="text" name="search" placeholder="Search..." value="<?php echo htmlspecialchars($search); ?>">
+                            </form>
+                            <button class="btn btn-primary" onclick="openModal('add')">
+                                <i data-lucide="plus"></i> Add Department
                             </button>
                         </div>
                     </div>
-                </div>
-                <?php else: ?>
-                <div class="grid grid-cols-3 gap-4">
-                    <?php foreach ($departments as $dept): ?>
-                    <div class="card dept-card">
-                        <div class="card-body">
-                            <div class="dept-header">
-                                <div class="dept-icon">
-                                    <i data-lucide="building-2"></i>
-                                </div>
-                                <span class="badge badge-secondary"><?= htmlspecialchars($dept['department_code']) ?></span>
-                            </div>
-                            <h3 class="dept-name"><?= htmlspecialchars($dept['department_name']) ?></h3>
-                            <?php if ($dept['description']): ?>
-                            <p class="dept-description text-muted"><?= htmlspecialchars($dept['description']) ?></p>
-                            <?php endif; ?>
-                            
-                            <div class="dept-stats">
-                                <div class="dept-stat">
-                                    <i data-lucide="book-open"></i>
-                                    <span><?= $dept['course_count'] ?> Courses</span>
-                                </div>
-                                <div class="dept-stat">
-                                    <i data-lucide="users"></i>
-                                    <span><?= $dept['faculty_count'] ?> Faculty</span>
-                                </div>
-                            </div>
-                            
-                            <div class="dept-actions">
-                                <button class="btn btn-sm btn-secondary" 
-                                        onclick="editDepartment(<?= htmlspecialchars(json_encode($dept)) ?>)">
-                                    <i data-lucide="edit-2"></i>
-                                    Edit
-                                </button>
-                                <form method="POST" class="inline" onsubmit="return confirm('Are you sure? This cannot be undone.')">
-                                    <input type="hidden" name="department_id" value="<?= $dept['department_id'] ?>">
-                                    <button type="submit" name="delete_department" class="btn btn-sm btn-danger">
-                                        <i data-lucide="trash-2"></i>
-                                    </button>
-                                </form>
-                            </div>
+                    
+                    <?php if (empty($departments)): ?>
+                        <div class="empty-state">
+                            <i data-lucide="building-2"></i>
+                            <h3>No departments found</h3>
+                            <p>Add a new department to get started</p>
                         </div>
-                    </div>
-                    <?php endforeach; ?>
+                    <?php else: ?>
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Code</th>
+                                    <th>Department Name</th>
+                                    <th>Head</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($departments as $dept): ?>
+                                    <tr>
+                                        <td><strong><?php echo htmlspecialchars($dept['department_code']); ?></strong></td>
+                                        <td><?php echo htmlspecialchars($dept['department_name']); ?></td>
+                                        <td><?php echo htmlspecialchars($dept['head_name'] ?? 'Not Assigned'); ?></td>
+                                        <td>
+                                            <div class="action-buttons">
+                                                <button class="btn-icon" onclick="editDepartment(<?php echo $dept['id']; ?>)" title="Edit">
+                                                    <i data-lucide="edit-2"></i>
+                                                </button>
+                                                <button class="btn-icon delete" onclick="deleteDepartment(<?php echo $dept['id']; ?>, '<?php echo htmlspecialchars($dept['department_name']); ?>')" title="Delete">
+                                                    <i data-lucide="trash-2"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                        
+                        <?php if ($totalPages > 1): ?>
+                            <div class="pagination">
+                                <?php if ($page > 1): ?>
+                                    <a href="?page=<?php echo $page - 1; ?>&search=<?php echo urlencode($search); ?>"><i data-lucide="chevron-left"></i></a>
+                                <?php endif; ?>
+                                <?php for ($i = max(1, $page - 2); $i <= min($totalPages, $page + 2); $i++): ?>
+                                    <?php if ($i == $page): ?>
+                                        <span class="active"><?php echo $i; ?></span>
+                                    <?php else: ?>
+                                        <a href="?page=<?php echo $i; ?>&search=<?php echo urlencode($search); ?>"><?php echo $i; ?></a>
+                                    <?php endif; ?>
+                                <?php endfor; ?>
+                                <?php if ($page < $totalPages): ?>
+                                    <a href="?page=<?php echo $page + 1; ?>&search=<?php echo urlencode($search); ?>"><i data-lucide="chevron-right"></i></a>
+                                <?php endif; ?>
+                            </div>
+                        <?php endif; ?>
+                    <?php endif; ?>
                 </div>
-                <?php endif; ?>
             </div>
         </main>
     </div>
     
-    <!-- Add Modal -->
-    <div class="modal-overlay" id="addModal">
+    <!-- Modal -->
+    <div class="modal-overlay" id="deptModal">
         <div class="modal">
             <div class="modal-header">
-                <h3 class="modal-title">Add Department</h3>
-                <button class="modal-close" onclick="closeModal('addModal')">
-                    <i data-lucide="x"></i>
-                </button>
+                <h3 id="modalTitle">Add New Department</h3>
+                <button class="modal-close" onclick="closeModal()"><i data-lucide="x"></i></button>
             </div>
-            <form method="POST">
+            <form id="deptForm" onsubmit="submitForm(event)">
                 <div class="modal-body">
+                    <input type="hidden" name="ajax" value="1">
+                    <input type="hidden" name="action" id="formAction" value="create">
+                    <input type="hidden" name="id" id="deptId" value="">
+                    
                     <div class="form-group">
-                        <label class="form-label required">Department Code</label>
-                        <input type="text" name="department_code" class="form-input" placeholder="e.g., CS, EE, ME" required>
+                        <label for="department_code">Department Code *</label>
+                        <input type="text" id="department_code" name="department_code" required placeholder="e.g., CS">
                     </div>
+                    
                     <div class="form-group">
-                        <label class="form-label required">Department Name</label>
-                        <input type="text" name="department_name" class="form-input" placeholder="e.g., Computer Science" required>
+                        <label for="department_name">Department Name *</label>
+                        <input type="text" id="department_name" name="department_name" required placeholder="e.g., Computer Science">
                     </div>
+                    
                     <div class="form-group">
-                        <label class="form-label">Description</label>
-                        <textarea name="description" class="form-textarea" rows="3" placeholder="Brief description of the department"></textarea>
+                        <label for="head_id">Department Head</label>
+                        <select id="head_id" name="head_id">
+                            <option value="">Select Faculty</option>
+                            <?php foreach ($faculty as $f): ?>
+                                <option value="<?php echo $f['id']; ?>"><?php echo htmlspecialchars($f['full_name']); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="description">Description</label>
+                        <textarea id="description" name="description" placeholder="Department description..."></textarea>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" onclick="closeModal('addModal')">Cancel</button>
-                    <button type="submit" name="add_department" class="btn btn-primary">Add Department</button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="submitBtn">Create</button>
                 </div>
             </form>
         </div>
     </div>
     
-    <!-- Edit Modal -->
-    <div class="modal-overlay" id="editModal">
+    <!-- Delete Modal -->
+    <div class="modal-overlay" id="deleteModal">
         <div class="modal">
             <div class="modal-header">
-                <h3 class="modal-title">Edit Department</h3>
-                <button class="modal-close" onclick="closeModal('editModal')">
-                    <i data-lucide="x"></i>
-                </button>
+                <h3>Confirm Delete</h3>
+                <button class="modal-close" onclick="closeDeleteModal()"><i data-lucide="x"></i></button>
             </div>
-            <form method="POST">
-                <input type="hidden" name="department_id" id="edit_department_id">
-                <div class="modal-body">
-                    <div class="form-group">
-                        <label class="form-label required">Department Code</label>
-                        <input type="text" name="department_code" id="edit_department_code" class="form-input" required>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label required">Department Name</label>
-                        <input type="text" name="department_name" id="edit_department_name" class="form-input" required>
-                    </div>
-                    <div class="form-group">
-                        <label class="form-label">Description</label>
-                        <textarea name="description" id="edit_description" class="form-textarea" rows="3"></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" onclick="closeModal('editModal')">Cancel</button>
-                    <button type="submit" name="update_department" class="btn btn-primary">Update Department</button>
-                </div>
-            </form>
+            <div class="modal-body">
+                <p>Are you sure you want to delete <strong id="deleteName"></strong>?</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
+                <button type="button" class="btn btn-danger" onclick="confirmDelete()">Delete</button>
+            </div>
         </div>
     </div>
     
-    <style>
-        .dept-card {
-            transition: transform var(--transition-fast), box-shadow var(--transition-fast);
-        }
-        
-        .dept-card:hover {
-            transform: translateY(-4px);
-            box-shadow: var(--shadow-lg);
-        }
-        
-        .dept-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            margin-bottom: var(--spacing-3);
-        }
-        
-        .dept-icon {
-            width: 48px;
-            height: 48px;
-            border-radius: var(--radius-lg);
-            background: linear-gradient(135deg, var(--primary-50), var(--primary-100));
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        
-        .dept-icon i {
-            width: 24px;
-            height: 24px;
-            color: var(--primary);
-        }
-        
-        .dept-name {
-            font-size: var(--text-lg);
-            font-weight: var(--font-semibold);
-            margin-bottom: var(--spacing-2);
-        }
-        
-        .dept-description {
-            font-size: var(--text-sm);
-            margin-bottom: var(--spacing-4);
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-        }
-        
-        .dept-stats {
-            display: flex;
-            gap: var(--spacing-4);
-            padding: var(--spacing-3) 0;
-            border-top: 1px solid var(--border-light);
-            border-bottom: 1px solid var(--border-light);
-            margin-bottom: var(--spacing-4);
-        }
-        
-        .dept-stat {
-            display: flex;
-            align-items: center;
-            gap: var(--spacing-2);
-            font-size: var(--text-sm);
-            color: var(--text-muted);
-        }
-        
-        .dept-stat i {
-            width: 16px;
-            height: 16px;
-        }
-        
-        .dept-actions {
-            display: flex;
-            gap: var(--spacing-2);
-        }
-        
-        .inline { display: inline; }
-    </style>
+    <div class="toast" id="toast"></div>
     
     <script>
         lucide.createIcons();
+        let deleteId = null;
         
-        // Sidebar toggle
-        document.getElementById('menuToggle').addEventListener('click', function() {
-            document.getElementById('sidebar').classList.toggle('open');
+        function openModal(mode) {
+            document.getElementById('deptForm').reset();
+            document.getElementById('deptId').value = '';
+            document.getElementById('modalTitle').textContent = mode === 'add' ? 'Add New Department' : 'Edit Department';
+            document.getElementById('formAction').value = mode === 'add' ? 'create' : 'update';
+            document.getElementById('submitBtn').textContent = mode === 'add' ? 'Create' : 'Update';
+            document.getElementById('deptModal').classList.add('active');
+            lucide.createIcons();
+        }
+        
+        function closeModal() { document.getElementById('deptModal').classList.remove('active'); }
+        function closeDeleteModal() { document.getElementById('deleteModal').classList.remove('active'); deleteId = null; }
+        
+        async function editDepartment(id) {
+            const formData = new FormData();
+            formData.append('ajax', '1');
+            formData.append('action', 'get');
+            formData.append('id', id);
+            
+            const response = await fetch('', { method: 'POST', body: formData });
+            const data = await response.json();
+            
+            if (data.success) {
+                const d = data.department;
+                document.getElementById('deptId').value = d.id;
+                document.getElementById('department_code').value = d.department_code;
+                document.getElementById('department_name').value = d.department_name;
+                document.getElementById('head_id').value = d.head_id || '';
+                document.getElementById('description').value = d.description || '';
+                openModal('edit');
+            } else {
+                showToast(data.message, 'error');
+            }
+        }
+        
+        function deleteDepartment(id, name) {
+            deleteId = id;
+            document.getElementById('deleteName').textContent = name;
+            document.getElementById('deleteModal').classList.add('active');
+            lucide.createIcons();
+        }
+        
+        async function confirmDelete() {
+            if (!deleteId) return;
+            const formData = new FormData();
+            formData.append('ajax', '1');
+            formData.append('action', 'delete');
+            formData.append('id', deleteId);
+            
+            const response = await fetch('', { method: 'POST', body: formData });
+            const data = await response.json();
+            
+            if (data.success) {
+                showToast(data.message, 'success');
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showToast(data.message, 'error');
+            }
+            closeDeleteModal();
+        }
+        
+        async function submitForm(e) {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const response = await fetch('', { method: 'POST', body: formData });
+            const data = await response.json();
+            
+            if (data.success) {
+                showToast(data.message, 'success');
+                closeModal();
+                setTimeout(() => location.reload(), 1000);
+            } else {
+                showToast(data.message, 'error');
+            }
+        }
+        
+        function showToast(message, type) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = 'toast ' + type + ' show';
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+        
+        document.querySelectorAll('.modal-overlay').forEach(o => {
+            o.addEventListener('click', function(e) { if (e.target === this) this.classList.remove('active'); });
         });
         
-        // Modal functions
-        function openModal(id) {
-            document.getElementById(id).classList.add('active');
-            document.body.style.overflow = 'hidden';
-        }
-        
-        function closeModal(id) {
-            document.getElementById(id).classList.remove('active');
-            document.body.style.overflow = '';
-        }
-        
-        // Edit department
-        function editDepartment(dept) {
-            document.getElementById('edit_department_id').value = dept.department_id;
-            document.getElementById('edit_department_code').value = dept.department_code;
-            document.getElementById('edit_department_name').value = dept.department_name;
-            document.getElementById('edit_description').value = dept.description || '';
-            openModal('editModal');
-        }
-        
-        // Close modal on overlay click
-        document.querySelectorAll('.modal-overlay').forEach(overlay => {
-            overlay.addEventListener('click', function(e) {
-                if (e.target === this) {
-                    this.classList.remove('active');
-                    document.body.style.overflow = '';
-                }
-            });
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape') document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
         });
     </script>
 </body>
