@@ -302,7 +302,7 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
             padding: 5px;
             color: var(--text-secondary);
             display: flex;
-            align-items: center;
+            align-items: center; 
             justify-content: center;
         }
         
