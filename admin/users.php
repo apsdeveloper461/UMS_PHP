@@ -837,17 +837,18 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
             const passwordField = document.getElementById('password');
             const passwordHint = document.getElementById('passwordHint');
             
-            // Reset form
-            document.getElementById('userForm').reset();
-            document.getElementById('userId').value = '';
-            
             if (mode === 'add') {
+                // Reset form only when adding
+                document.getElementById('userForm').reset();
+                document.getElementById('userId').value = '';
+                
                 title.textContent = 'Add New User';
                 action.value = 'create';
                 submitBtn.textContent = 'Create User';
                 passwordField.required = true;
                 passwordHint.textContent = '*';
             } else {
+                // Don't reset form when editing - data already populated
                 title.textContent = 'Edit User';
                 action.value = 'update';
                 submitBtn.textContent = 'Update User';

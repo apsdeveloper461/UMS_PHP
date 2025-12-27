@@ -407,7 +407,8 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                     <th>Course Code</th>
                                     <th>Course Name</th>
                                     <th>Department</th>
-                                    <th>Credits</th>
+                                    <th>Duration</th>
+                                    <th>Semesters</th>
                                     <th>Actions</th>
                                 </tr>
                             </thead>
@@ -417,7 +418,8 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                         <td><strong><?php echo htmlspecialchars($course['course_code']); ?></strong></td>
                                         <td><?php echo htmlspecialchars($course['course_name']); ?></td>
                                         <td><?php echo htmlspecialchars($course['department_name'] ?? 'N/A'); ?></td>
-                                        <td><span class="badge"><?php echo $course['credits']; ?> Credits</span></td>
+                                        <td><span class="badge"><?php echo $course['duration_years']; ?> Years</span></td>
+                                        <td><span class="badge"><?php echo $course['total_semesters']; ?> Semesters</span></td>
                                         <td>
                                             <div class="action-buttons">
                                                 <button class="btn-icon" onclick="editCourse(<?php echo $course['id']; ?>)" title="Edit">
@@ -471,12 +473,12 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     
                     <div class="form-group">
                         <label for="course_code">Course Code *</label>
-                        <input type="text" id="course_code" name="course_code" required placeholder="e.g., CS101">
+                        <input type="text" id="course_code" name="course_code" required placeholder="e.g., Bachelor">
                     </div>
                     
                     <div class="form-group">
                         <label for="course_name">Course Name *</label>
-                        <input type="text" id="course_name" name="course_name" required placeholder="e.g., Introduction to Computer Science">
+                        <input type="text" id="course_name" name="course_name" required placeholder="e.g., Computer Science">
                     </div>
                     
                     <div class="form-group">
@@ -537,10 +539,16 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
         let deleteId = null;
         
         function openModal(mode) {
-            document.getElementById('courseForm').reset();
-            document.getElementById('courseId').value = '';
+            if (mode === 'add') {
+                document.getElementById('courseForm').reset();
+                document.getElementById('courseId').value = '';
+            }
             document.getElementById('modalTitle').textContent = mode === 'add' ? 'Add New Course' : 'Edit Course';
             document.getElementById('formAction').value = mode === 'add' ? 'create' : 'update';
+            document.getElementById('submitBtn').textContent = mode === 'add' ? 'Create Course' : 'Update Course';
+            document.getElementById('courseModal').classList.add('active');
+            lucide.createIcons();
+        }
             document.getElementById('submitBtn').textContent = mode === 'add' ? 'Create Course' : 'Update Course';
             document.getElementById('courseModal').classList.add('active');
             lucide.createIcons();

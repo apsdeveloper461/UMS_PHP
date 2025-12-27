@@ -8,7 +8,7 @@
 define('DB_HOST', 'localhost');
 define('DB_NAME', 'ums_db');
 define('DB_USER', 'root');
-define('DB_PASS', '');
+define('DB_PASS', 'newPassword');
 
 // Application Configuration
 define('BASE_URL', 'http://localhost/UMS/');
@@ -49,4 +49,25 @@ function getCurrentUser() {
     $stmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
     $stmt->execute([$_SESSION['user_id']]);
     return $stmt->fetch(PDO::FETCH_ASSOC);
+}
+
+function generateUserId($role) {
+    $prefix = strtoupper(substr($role, 0, 3));
+    return $prefix . date('Y') . str_pad(rand(1, 9999), 4, '0', STR_PAD_LEFT);
+}
+
+function logActivity($userId, $action, $description = '') {
+    global $pdo;
+    try {
+        $stmt = $pdo->prepare("INSERT INTO activity_logs (user_id, action, description, ip_address, user_agent) VALUES (?, ?, ?, ?, ?)");
+        $stmt->execute([
+            $userId,
+            $action,
+            $description,
+            $_SERVER['REMOTE_ADDR'] ?? '',
+            $_SERVER['HTTP_USER_AGENT'] ?? ''
+        ]);
+    } catch (Exception $e) {
+        // Silently fail if activity_logs table doesn't exist
+    }
 }

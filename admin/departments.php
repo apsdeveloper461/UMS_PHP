@@ -504,8 +504,10 @@ $departments = $stmt->fetchAll(PDO::FETCH_ASSOC);
         let deleteId = null;
         
         function openModal(mode) {
-            document.getElementById('deptForm').reset();
-            document.getElementById('deptId').value = '';
+            if (mode === 'add') {
+                document.getElementById('deptForm').reset();
+                document.getElementById('deptId').value = '';
+            }
             document.getElementById('modalTitle').textContent = mode === 'add' ? 'Add New Department' : 'Edit Department';
             document.getElementById('formAction').value = mode === 'add' ? 'create' : 'update';
             document.getElementById('submitBtn').textContent = mode === 'add' ? 'Create' : 'Update';

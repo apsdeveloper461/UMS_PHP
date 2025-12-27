@@ -543,11 +543,16 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
         let deleteId = null;
         
         function openModal(mode) {
-            document.getElementById('subjectForm').reset();
-            document.getElementById('subjectId').value = '';
+            if (mode === 'add') {
+                document.getElementById('subjectForm').reset();
+                document.getElementById('subjectId').value = '';
+            }
             document.getElementById('modalTitle').textContent = mode === 'add' ? 'Add New Subject' : 'Edit Subject';
             document.getElementById('formAction').value = mode === 'add' ? 'create' : 'update';
             document.getElementById('submitBtn').textContent = mode === 'add' ? 'Create' : 'Update';
+            document.getElementById('subjectModal').classList.add('active');
+            lucide.createIcons();
+        }
             document.getElementById('subjectModal').classList.add('active');
             lucide.createIcons();
         }
