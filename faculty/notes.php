@@ -1,348 +1,207 @@
 <?php
-require_once '../config.php';
-require_once '../includes/Auth.php';
+/**
+ * UMS - Faculty Notes Management
+ */
+require_once '../includes/config.php';
+require_once '../includes/auth.php';
 
-$auth = new Auth();
-$auth->requireRole('faculty');
+requireRole('faculty');
 
-$faculty_id = $_SESSION['user_id'];
+$pageTitle = 'Notes';
+$currentPage = 'notes';
 
-// Get faculty's subjects
+$message = '';
+$error = '';
+
+// Get faculty's assigned subjects
 $stmt = $pdo->prepare("
-    SELECT s.*, c.course_name, d.department_name 
-    FROM subjects s
-    JOIN courses c ON s.course_id = c.course_id
-    JOIN departments d ON c.department_id = d.department_id
-    JOIN faculty_details fd ON fd.department_id = d.department_id
-    WHERE fd.user_id = ?
+    SELECT fs.*, s.id as subject_id, s.subject_code, s.subject_name, c.course_name
+    FROM faculty_subjects fs
+    JOIN subjects s ON fs.subject_id = s.id
+    JOIN courses c ON s.course_id = c.id
+    WHERE fs.faculty_id = ?
     ORDER BY s.subject_name
 ");
-$stmt->execute([$faculty_id]);
-$subjects = $stmt->fetchAll();
+$stmt->execute([$_SESSION['user_id']]);
+$assignedSubjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-$selected_subject = $_GET['subject_id'] ?? '';
-$notes = [];
-
-if ($selected_subject) {
-    $stmt = $pdo->prepare("
-        SELECT n.*, s.subject_name, u.first_name, u.last_name
-        FROM notes n
-        JOIN subjects s ON n.subject_id = s.subject_id
-        JOIN users u ON n.uploaded_by = u.user_id
-        WHERE n.subject_id = ?
-        ORDER BY n.created_at DESC
-    ");
-    $stmt->execute([$selected_subject]);
-    $notes = $stmt->fetchAll();
-}
-
-// Handle file upload
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['upload_note'])) {
-    $subject_id = $_POST['subject_id'];
-    $title = trim($_POST['title']);
-    $description = trim($_POST['description'] ?? '');
+// Handle note upload
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = $_POST['action'] ?? '';
     
-    if (empty($title)) {
-        $error = "Title is required.";
-    } elseif (!isset($_FILES['note_file']) || $_FILES['note_file']['error'] !== UPLOAD_ERR_OK) {
-        $error = "Please select a file to upload.";
-    } else {
-        $file = $_FILES['note_file'];
-        $allowed_types = ['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-powerpoint', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'text/plain'];
-        $allowed_extensions = ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt'];
+    if ($action === 'upload_note') {
+        $subjectId = (int)($_POST['subject_id'] ?? 0);
+        $title = trim($_POST['title'] ?? '');
+        $description = trim($_POST['description'] ?? '');
         
-        $file_extension = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-        
-        if (!in_array($file_extension, $allowed_extensions)) {
-            $error = "Invalid file type. Allowed: PDF, DOC, DOCX, PPT, PPTX, TXT";
-        } elseif ($file['size'] > 10 * 1024 * 1024) { // 10MB limit
-            $error = "File size must be less than 10MB.";
+        if (!$subjectId || !$title) {
+            $error = 'Please fill all required fields.';
+        } elseif (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+            $error = 'Please upload a valid file.';
         } else {
-            // Create uploads directory if not exists
-            $upload_dir = '../uploads/notes/';
-            if (!is_dir($upload_dir)) {
-                mkdir($upload_dir, 0777, true);
+            $uploadDir = '../uploads/notes/';
+            if (!is_dir($uploadDir)) {
+                mkdir($uploadDir, 0755, true);
             }
             
-            // Generate unique filename
-            $new_filename = uniqid('note_') . '_' . time() . '.' . $file_extension;
-            $file_path = 'uploads/notes/' . $new_filename;
+            $fileName = uniqid() . '_' . basename($_FILES['file']['name']);
+            $filePath = $uploadDir . $fileName;
             
-            if (move_uploaded_file($file['tmp_name'], $upload_dir . $new_filename)) {
+            if (move_uploaded_file($_FILES['file']['tmp_name'], $filePath)) {
                 try {
                     $stmt = $pdo->prepare("
-                        INSERT INTO notes (subject_id, uploaded_by, title, description, file_path, file_type)
+                        INSERT INTO notes (faculty_id, subject_id, title, description, file_path, file_name)
                         VALUES (?, ?, ?, ?, ?, ?)
                     ");
-                    $stmt->execute([$subject_id, $faculty_id, $title, $description, $file_path, $file_extension]);
-                    
-                    $success = "Note uploaded successfully!";
-                    $selected_subject = $subject_id;
-                    
-                    // Refresh notes list
-                    $stmt = $pdo->prepare("
-                        SELECT n.*, s.subject_name, u.first_name, u.last_name
-                        FROM notes n
-                        JOIN subjects s ON n.subject_id = s.subject_id
-                        JOIN users u ON n.uploaded_by = u.user_id
-                        WHERE n.subject_id = ?
-                        ORDER BY n.created_at DESC
-                    ");
-                    $stmt->execute([$selected_subject]);
-                    $notes = $stmt->fetchAll();
-                    
-                } catch (Exception $e) {
-                    $error = "Error saving note: " . $e->getMessage();
-                    unlink($upload_dir . $new_filename); // Remove uploaded file
+                    $stmt->execute([$_SESSION['user_id'], $subjectId, $title, $description, $filePath, $_FILES['file']['name']]);
+                    $message = 'Note uploaded successfully!';
+                } catch (PDOException $e) {
+                    $error = 'Error uploading note: ' . $e->getMessage();
                 }
             } else {
-                $error = "Failed to upload file.";
+                $error = 'Failed to upload file.';
             }
         }
     }
-}
-
-// Handle delete
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_note'])) {
-    $note_id = $_POST['note_id'];
     
-    try {
-        // Get file path first
-        $stmt = $pdo->prepare("SELECT file_path FROM notes WHERE note_id = ? AND uploaded_by = ?");
-        $stmt->execute([$note_id, $faculty_id]);
-        $note = $stmt->fetch();
+    if ($action === 'delete_note') {
+        $noteId = (int)($_POST['note_id'] ?? 0);
         
-        if ($note) {
-            // Delete file
-            $file_full_path = '../' . $note['file_path'];
-            if (file_exists($file_full_path)) {
-                unlink($file_full_path);
-            }
-            
-            // Delete record
-            $stmt = $pdo->prepare("DELETE FROM notes WHERE note_id = ?");
-            $stmt->execute([$note_id]);
-            
-            $success = "Note deleted successfully!";
-            
-            // Refresh notes list
-            if ($selected_subject) {
-                $stmt = $pdo->prepare("
-                    SELECT n.*, s.subject_name, u.first_name, u.last_name
-                    FROM notes n
-                    JOIN subjects s ON n.subject_id = s.subject_id
-                    JOIN users u ON n.uploaded_by = u.user_id
-                    WHERE n.subject_id = ?
-                    ORDER BY n.created_at DESC
-                ");
-                $stmt->execute([$selected_subject]);
-                $notes = $stmt->fetchAll();
-            }
+        try {
+            $stmt = $pdo->prepare("DELETE FROM notes WHERE id = ? AND faculty_id = ?");
+            $stmt->execute([$noteId, $_SESSION['user_id']]);
+            $message = 'Note deleted successfully!';
+        } catch (PDOException $e) {
+            $error = 'Error deleting note.';
         }
-    } catch (Exception $e) {
-        $error = "Error deleting note: " . $e->getMessage();
     }
 }
 
-// File type icons
-function getFileIcon($type) {
-    $icons = [
-        'pdf' => 'file-text',
-        'doc' => 'file-text',
-        'docx' => 'file-text',
-        'ppt' => 'presentation',
-        'pptx' => 'presentation',
-        'txt' => 'file'
-    ];
-    return $icons[$type] ?? 'file';
-}
+// Get faculty's notes
+$stmt = $pdo->prepare("
+    SELECT n.*, s.subject_name
+    FROM notes n
+    JOIN subjects s ON n.subject_id = s.id
+    WHERE n.faculty_id = ?
+    ORDER BY n.created_at DESC
+");
+$stmt->execute([$_SESSION['user_id']]);
+$notes = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Notes Management - UMS</title>
+    <title><?php echo $pageTitle; ?> - UMS Faculty</title>
     <link rel="stylesheet" href="../assets/css/variables.css">
-    <link rel="stylesheet" href="../assets/css/style.css">
-    <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <link rel="stylesheet" href="../assets/css/base.css">
+    <link rel="stylesheet" href="../assets/css/layout.css">
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <link rel="stylesheet" href="../assets/css/utilities.css">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .admin-layout { display: flex; min-height: 100vh; background: var(--bg-secondary); }
+        .main-content { flex: 1; margin-left: 260px; display: flex; flex-direction: column; }
+        .content-wrapper { padding: 1.5rem; flex: 1; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+        .page-header h1 { margin: 0 0 0.25rem; font-size: 1.5rem; font-weight: 600; }
+        .page-header p { margin: 0; color: var(--text-secondary); }
+        .card { background: white; border-radius: 12px; box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 1.5rem; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-color); }
+        .card-header h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+        .card-body { padding: 1.5rem; }
+        .form-group { margin-bottom: 1rem; }
+        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
+        .form-group select, .form-group input, .form-group textarea { width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
+        .form-group textarea { resize: vertical; min-height: 80px; }
+        .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; border-radius: 8px; font-size: 0.95rem; font-weight: 500; cursor: pointer; border: none; }
+        .btn svg { width: 18px; height: 18px; }
+        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary:hover { background: #0e7490; }
+        .btn-danger { background: #dc2626; color: white; }
+        .btn-sm { padding: 0.5rem 1rem; font-size: 0.85rem; }
+        .alert { padding: 1rem 1.25rem; border-radius: 8px; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 0.75rem; }
+        .alert.success { background: #dcfce7; color: #166534; }
+        .alert.error { background: #fee2e2; color: #dc2626; }
+        .notes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; }
+        .note-card { background: var(--bg-secondary); border-radius: 8px; padding: 1.25rem; }
+        .note-card h4 { margin: 0 0 0.5rem; font-size: 1rem; }
+        .note-card p { margin: 0 0 0.75rem; font-size: 0.85rem; color: var(--text-secondary); }
+        .note-meta { display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: var(--text-secondary); }
+        .badge { padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .empty-state { text-align: center; padding: 3rem; color: var(--text-secondary); }
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1000; }
+        .modal-overlay.active { display: flex; }
+        .modal { background: white; border-radius: 12px; width: 100%; max-width: 500px; max-height: 90vh; overflow-y: auto; }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-color); }
+        .modal-header h3 { margin: 0; }
+        .modal-close { background: none; border: none; cursor: pointer; padding: 0.5rem; color: var(--text-secondary); }
+        .modal-body { padding: 1.5rem; }
+        .modal-footer { display: flex; justify-content: flex-end; gap: 0.75rem; padding: 1rem 1.5rem; border-top: 1px solid var(--border-color); }
+        @media (max-width: 992px) { .main-content { margin-left: 0; } }
+    </style>
 </head>
 <body>
-    <div class="dashboard-layout">
-        <!-- Sidebar -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <a href="dashboard.php" class="logo">
-                    <div class="logo-icon">
-                        <i data-lucide="graduation-cap"></i>
-                    </div>
-                    <span class="logo-text">UMS</span>
-                </a>
-            </div>
-            
-            <nav class="sidebar-nav">
-                <ul>
-                    <li>
-                        <a href="dashboard.php">
-                            <i data-lucide="layout-dashboard"></i>
-                            <span>Dashboard</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="attendance.php">
-                            <i data-lucide="calendar-check"></i>
-                            <span>Attendance</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="marks.php">
-                            <i data-lucide="file-text"></i>
-                            <span>Marks</span>
-                        </a>
-                    </li>
-                    <li class="active">
-                        <a href="notes.php">
-                            <i data-lucide="book-open"></i>
-                            <span>Notes</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="students.php">
-                            <i data-lucide="users"></i>
-                            <span>Students</span>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            
-            <div class="sidebar-footer">
-                <a href="../api/auth/logout.php" class="logout-btn">
-                    <i data-lucide="log-out"></i>
-                    <span>Logout</span>
-                </a>
-            </div>
-        </aside>
+    <div class="admin-layout">
+        <?php include 'includes/sidebar.php'; ?>
         
-        <!-- Main Content -->
         <main class="main-content">
-            <header class="top-header">
-                <button class="menu-toggle" id="menuToggle">
-                    <i data-lucide="menu"></i>
-                </button>
-                
-                <div class="header-right">
-                    <div class="user-menu">
-                        <img src="../assets/images/default-avatar.png" alt="User" class="user-avatar">
-                        <span class="user-name"><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                    </div>
-                </div>
-            </header>
+            <?php include 'includes/header.php'; ?>
             
             <div class="content-wrapper">
                 <div class="page-header">
-                    <div class="page-title">
-                        <h1>Notes & Materials</h1>
-                        <p class="text-muted">Upload and manage course materials</p>
+                    <div>
+                        <h1>Study Notes</h1>
+                        <p>Upload and manage study materials</p>
                     </div>
-                    <button class="btn btn-primary" onclick="openModal('uploadModal')">
-                        <i data-lucide="upload"></i>
-                        Upload Note
+                    <button class="btn btn-primary" onclick="openModal()">
+                        <i data-lucide="upload"></i> Upload Note
                     </button>
                 </div>
                 
-                <?php if (isset($success)): ?>
-                <div class="alert alert-success">
-                    <i data-lucide="check-circle"></i>
-                    <?= $success ?>
-                </div>
+                <?php if ($message): ?>
+                    <div class="alert success"><i data-lucide="check-circle"></i> <?php echo htmlspecialchars($message); ?></div>
                 <?php endif; ?>
                 
-                <?php if (isset($error)): ?>
-                <div class="alert alert-error">
-                    <i data-lucide="alert-circle"></i>
-                    <?= $error ?>
-                </div>
+                <?php if ($error): ?>
+                    <div class="alert error"><i data-lucide="alert-circle"></i> <?php echo htmlspecialchars($error); ?></div>
                 <?php endif; ?>
                 
-                <!-- Filter Section -->
-                <div class="card mb-4">
-                    <div class="card-body">
-                        <form method="GET" class="flex gap-4 flex-wrap items-end">
-                            <div class="form-group mb-0" style="flex: 1; min-width: 250px;">
-                                <label class="form-label">Filter by Subject</label>
-                                <select name="subject_id" class="form-select" onchange="this.form.submit()">
-                                    <option value="">All Subjects</option>
-                                    <?php foreach ($subjects as $subject): ?>
-                                    <option value="<?= $subject['subject_id'] ?>" <?= $selected_subject == $subject['subject_id'] ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($subject['subject_name']) ?> (<?= htmlspecialchars($subject['course_name']) ?>)
-                                    </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-                
-                <!-- Notes Grid -->
-                <?php if ($selected_subject && !empty($notes)): ?>
-                <div class="grid grid-cols-3 gap-4">
-                    <?php foreach ($notes as $note): ?>
-                    <div class="card note-card">
-                        <div class="card-body">
-                            <div class="note-icon">
-                                <i data-lucide="<?= getFileIcon($note['file_type']) ?>"></i>
-                            </div>
-                            <h4 class="note-title"><?= htmlspecialchars($note['title']) ?></h4>
-                            <?php if ($note['description']): ?>
-                            <p class="note-description text-muted"><?= htmlspecialchars($note['description']) ?></p>
-                            <?php endif; ?>
-                            <div class="note-meta">
-                                <span class="badge badge-secondary"><?= strtoupper($note['file_type']) ?></span>
-                                <span class="text-muted text-sm"><?= date('M d, Y', strtotime($note['created_at'])) ?></span>
-                            </div>
-                            <div class="note-actions">
-                                <a href="../<?= htmlspecialchars($note['file_path']) ?>" target="_blank" class="btn btn-sm btn-secondary">
-                                    <i data-lucide="download"></i>
-                                    Download
-                                </a>
-                                <form method="POST" class="inline" onsubmit="return confirm('Are you sure you want to delete this note?')">
-                                    <input type="hidden" name="note_id" value="<?= $note['note_id'] ?>">
-                                    <input type="hidden" name="subject_id" value="<?= $selected_subject ?>">
-                                    <button type="submit" name="delete_note" class="btn btn-sm btn-danger">
-                                        <i data-lucide="trash-2"></i>
-                                    </button>
-                                </form>
-                            </div>
-                        </div>
-                    </div>
-                    <?php endforeach; ?>
-                </div>
-                <?php elseif ($selected_subject): ?>
                 <div class="card">
+                    <div class="card-header"><h3>My Uploaded Notes (<?php echo count($notes); ?>)</h3></div>
                     <div class="card-body">
-                        <div class="empty-state">
-                            <i data-lucide="folder-open" style="width: 48px; height: 48px;"></i>
-                            <h3>No Notes Found</h3>
-                            <p class="text-muted">No notes have been uploaded for this subject yet.</p>
-                            <button class="btn btn-primary" onclick="openModal('uploadModal')">
-                                <i data-lucide="upload"></i>
-                                Upload First Note
-                            </button>
-                        </div>
+                        <?php if (empty($notes)): ?>
+                            <div class="empty-state">
+                                <i data-lucide="file-text"></i>
+                                <p>No notes uploaded yet</p>
+                            </div>
+                        <?php else: ?>
+                            <div class="notes-grid">
+                                <?php foreach ($notes as $note): ?>
+                                    <div class="note-card">
+                                        <h4><?php echo htmlspecialchars($note['title']); ?></h4>
+                                        <p><?php echo htmlspecialchars($note['description'] ?? 'No description'); ?></p>
+                                        <span class="badge"><?php echo htmlspecialchars($note['subject_name']); ?></span>
+                                        <div class="note-meta" style="margin-top: 0.75rem;">
+                                            <span><?php echo date('M d, Y', strtotime($note['created_at'])); ?></span>
+                                            <div style="display: flex; gap: 0.5rem;">
+                                                <a href="<?php echo htmlspecialchars($note['file_path']); ?>" target="_blank" class="btn btn-primary btn-sm">
+                                                    <i data-lucide="download"></i>
+                                                </a>
+                                                <form method="POST" style="display: inline;" onsubmit="return confirm('Delete this note?');">
+                                                    <input type="hidden" name="action" value="delete_note">
+                                                    <input type="hidden" name="note_id" value="<?php echo $note['id']; ?>">
+                                                    <button type="submit" class="btn btn-danger btn-sm"><i data-lucide="trash-2"></i></button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </div>
-                <?php else: ?>
-                <div class="card">
-                    <div class="card-body">
-                        <div class="empty-state">
-                            <i data-lucide="book-open" style="width: 48px; height: 48px;"></i>
-                            <h3>Select a Subject</h3>
-                            <p class="text-muted">Please select a subject to view or upload notes.</p>
-                        </div>
-                    </div>
-                </div>
-                <?php endif; ?>
             </div>
         </main>
     </div>
@@ -351,203 +210,56 @@ function getFileIcon($type) {
     <div class="modal-overlay" id="uploadModal">
         <div class="modal">
             <div class="modal-header">
-                <h3 class="modal-title">Upload Note</h3>
-                <button class="modal-close" onclick="closeModal('uploadModal')">
-                    <i data-lucide="x"></i>
-                </button>
+                <h3>Upload Note</h3>
+                <button class="modal-close" onclick="closeModal()"><i data-lucide="x"></i></button>
             </div>
             <form method="POST" enctype="multipart/form-data">
                 <div class="modal-body">
+                    <input type="hidden" name="action" value="upload_note">
+                    
                     <div class="form-group">
-                        <label class="form-label required">Subject</label>
-                        <select name="subject_id" class="form-select" required>
+                        <label for="subject_id">Subject *</label>
+                        <select name="subject_id" id="subject_id" required>
                             <option value="">Select Subject</option>
-                            <?php foreach ($subjects as $subject): ?>
-                            <option value="<?= $subject['subject_id'] ?>" <?= $selected_subject == $subject['subject_id'] ? 'selected' : '' ?>>
-                                <?= htmlspecialchars($subject['subject_name']) ?> (<?= htmlspecialchars($subject['course_name']) ?>)
-                            </option>
+                            <?php foreach ($assignedSubjects as $subject): ?>
+                                <option value="<?php echo $subject['subject_id']; ?>"><?php echo htmlspecialchars($subject['subject_name']); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
+                    
                     <div class="form-group">
-                        <label class="form-label required">Title</label>
-                        <input type="text" name="title" class="form-input" placeholder="Enter note title" required>
+                        <label for="title">Title *</label>
+                        <input type="text" name="title" id="title" required>
                     </div>
+                    
                     <div class="form-group">
-                        <label class="form-label">Description</label>
-                        <textarea name="description" class="form-textarea" rows="3" placeholder="Brief description of the content"></textarea>
+                        <label for="description">Description</label>
+                        <textarea name="description" id="description"></textarea>
                     </div>
+                    
                     <div class="form-group">
-                        <label class="form-label required">File</label>
-                        <div class="file-upload-area" id="fileUploadArea">
-                            <input type="file" name="note_file" id="noteFile" class="file-input" 
-                                   accept=".pdf,.doc,.docx,.ppt,.pptx,.txt" required>
-                            <div class="file-upload-content">
-                                <i data-lucide="upload-cloud" style="width: 48px; height: 48px;"></i>
-                                <p>Click to upload or drag and drop</p>
-                                <span class="text-muted text-sm">PDF, DOC, DOCX, PPT, PPTX, TXT (Max 10MB)</span>
-                            </div>
-                            <div class="file-selected hidden" id="fileSelected">
-                                <i data-lucide="file"></i>
-                                <span id="fileName"></span>
-                            </div>
-                        </div>
+                        <label for="file">File *</label>
+                        <input type="file" name="file" id="file" required>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" onclick="closeModal('uploadModal')">Cancel</button>
-                    <button type="submit" name="upload_note" class="btn btn-primary">
-                        <i data-lucide="upload"></i>
-                        Upload
-                    </button>
+                    <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary"><i data-lucide="upload"></i> Upload</button>
                 </div>
             </form>
         </div>
     </div>
     
-    <style>
-        .note-card {
-            transition: transform var(--transition-fast), box-shadow var(--transition-fast);
-        }
-        
-        .note-card:hover {
-            transform: translateY(-4px);
-            box-shadow: var(--shadow-lg);
-        }
-        
-        .note-icon {
-            width: 60px;
-            height: 60px;
-            border-radius: var(--radius-lg);
-            background: linear-gradient(135deg, var(--primary-50), var(--primary-100));
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: var(--spacing-3);
-        }
-        
-        .note-icon i {
-            width: 28px;
-            height: 28px;
-            color: var(--primary);
-        }
-        
-        .note-title {
-            font-size: var(--text-base);
-            font-weight: var(--font-semibold);
-            margin-bottom: var(--spacing-2);
-            color: var(--text-primary);
-        }
-        
-        .note-description {
-            font-size: var(--text-sm);
-            margin-bottom: var(--spacing-3);
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-        }
-        
-        .note-meta {
-            display: flex;
-            align-items: center;
-            gap: var(--spacing-2);
-            margin-bottom: var(--spacing-3);
-        }
-        
-        .note-actions {
-            display: flex;
-            gap: var(--spacing-2);
-        }
-        
-        .file-upload-area {
-            border: 2px dashed var(--border-light);
-            border-radius: var(--radius-lg);
-            padding: var(--spacing-6);
-            text-align: center;
-            cursor: pointer;
-            transition: var(--transition-fast);
-            position: relative;
-        }
-        
-        .file-upload-area:hover {
-            border-color: var(--primary);
-            background: var(--primary-50);
-        }
-        
-        .file-upload-area .file-input {
-            position: absolute;
-            inset: 0;
-            opacity: 0;
-            cursor: pointer;
-        }
-        
-        .file-upload-content i {
-            color: var(--text-muted);
-            margin-bottom: var(--spacing-2);
-        }
-        
-        .file-upload-content p {
-            margin: 0;
-            font-weight: var(--font-medium);
-        }
-        
-        .file-selected {
-            display: flex;
-            align-items: center;
-            gap: var(--spacing-2);
-            color: var(--success);
-        }
-        
-        .file-selected i {
-            width: 20px;
-            height: 20px;
-        }
-        
-        .inline {
-            display: inline;
-        }
-    </style>
-    
     <script>
         lucide.createIcons();
         
-        // Sidebar toggle
-        document.getElementById('menuToggle').addEventListener('click', function() {
-            document.getElementById('sidebar').classList.toggle('open');
-        });
-        
-        // Modal functions
-        function openModal(id) {
-            document.getElementById(id).classList.add('active');
-            document.body.style.overflow = 'hidden';
+        function openModal() {
+            document.getElementById('uploadModal').classList.add('active');
         }
         
-        function closeModal(id) {
-            document.getElementById(id).classList.remove('active');
-            document.body.style.overflow = '';
+        function closeModal() {
+            document.getElementById('uploadModal').classList.remove('active');
         }
-        
-        // File upload preview
-        document.getElementById('noteFile').addEventListener('change', function(e) {
-            const file = e.target.files[0];
-            if (file) {
-                document.querySelector('.file-upload-content').classList.add('hidden');
-                document.getElementById('fileSelected').classList.remove('hidden');
-                document.getElementById('fileName').textContent = file.name;
-                lucide.createIcons();
-            }
-        });
-        
-        // Close modal on overlay click
-        document.querySelectorAll('.modal-overlay').forEach(overlay => {
-            overlay.addEventListener('click', function(e) {
-                if (e.target === this) {
-                    this.classList.remove('active');
-                    document.body.style.overflow = '';
-                }
-            });
-        });
     </script>
 </body>
 </html>

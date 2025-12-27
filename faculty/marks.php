@@ -1,121 +1,97 @@
 <?php
-require_once '../config.php';
-require_once '../includes/Auth.php';
+/**
+ * UMS - Faculty Marks Management
+ */
+require_once '../includes/config.php';
+require_once '../includes/auth.php';
 
-$auth = new Auth();
-$auth->requireRole('faculty');
+requireRole('faculty');
 
-$faculty_id = $_SESSION['user_id'];
+$pageTitle = 'Marks';
+$currentPage = 'marks';
 
-// Get faculty's subjects
+$message = '';
+$error = '';
+
+// Get faculty's assigned subjects
 $stmt = $pdo->prepare("
-    SELECT s.*, c.course_name, d.department_name 
-    FROM subjects s
-    JOIN courses c ON s.course_id = c.course_id
-    JOIN departments d ON c.department_id = d.department_id
-    JOIN faculty_details fd ON fd.department_id = d.department_id
-    WHERE fd.user_id = ?
+    SELECT fs.*, s.id as subject_id, s.subject_code, s.subject_name, c.course_name, c.course_code
+    FROM faculty_subjects fs
+    JOIN subjects s ON fs.subject_id = s.id
+    JOIN courses c ON s.course_id = c.id
+    WHERE fs.faculty_id = ?
     ORDER BY s.subject_name
 ");
-$stmt->execute([$faculty_id]);
-$subjects = $stmt->fetchAll();
+$stmt->execute([$_SESSION['user_id']]);
+$assignedSubjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-$selected_subject = $_GET['subject_id'] ?? '';
-$exam_type = $_GET['exam_type'] ?? 'midterm';
-$students = [];
-$subject_info = null;
-
-if ($selected_subject) {
-    // Get subject info
-    $stmt = $pdo->prepare("
-        SELECT s.*, c.course_name 
-        FROM subjects s
-        JOIN courses c ON s.course_id = c.course_id
-        WHERE s.subject_id = ?
-    ");
-    $stmt->execute([$selected_subject]);
-    $subject_info = $stmt->fetch();
+// Handle marks submission
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = $_POST['action'] ?? '';
     
-    // Get students enrolled in this course with their marks
-    $stmt = $pdo->prepare("
-        SELECT 
-            u.user_id, u.first_name, u.last_name, u.email,
-            st.roll_number, st.semester,
-            m.marks_id, m.marks_obtained, m.max_marks, m.exam_type, m.exam_date, m.remarks
-        FROM users u
-        JOIN students st ON u.user_id = st.user_id
-        LEFT JOIN marks m ON m.student_id = u.user_id 
-            AND m.subject_id = ? 
-            AND m.exam_type = ?
-        WHERE st.course_id = (SELECT course_id FROM subjects WHERE subject_id = ?)
-        AND u.status = 'active'
-        ORDER BY st.roll_number
-    ");
-    $stmt->execute([$selected_subject, $exam_type, $selected_subject]);
-    $students = $stmt->fetchAll();
-}
-
-// Handle form submission
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_marks'])) {
-    $subject_id = $_POST['subject_id'];
-    $exam_type = $_POST['exam_type'];
-    $max_marks = $_POST['max_marks'];
-    $exam_date = $_POST['exam_date'];
-    
-    try {
-        $pdo->beginTransaction();
+    if ($action === 'save_marks') {
+        $subjectId = (int)($_POST['subject_id'] ?? 0);
+        $examType = $_POST['exam_type'] ?? '';
+        $maxMarks = (int)($_POST['max_marks'] ?? 100);
+        $marks = $_POST['marks'] ?? [];
         
-        foreach ($_POST['marks'] as $student_id => $marks_obtained) {
-            if ($marks_obtained !== '') {
-                $remarks = $_POST['remarks'][$student_id] ?? '';
+        if (!$subjectId || !$examType || empty($marks)) {
+            $error = 'Please fill all required fields.';
+        } else {
+            try {
+                $pdo->beginTransaction();
                 
-                // Check if marks exist
-                $stmt = $pdo->prepare("SELECT marks_id FROM marks WHERE student_id = ? AND subject_id = ? AND exam_type = ?");
-                $stmt->execute([$student_id, $subject_id, $exam_type]);
-                $existing = $stmt->fetch();
-                
-                if ($existing) {
-                    // Update
-                    $stmt = $pdo->prepare("
-                        UPDATE marks SET marks_obtained = ?, max_marks = ?, exam_date = ?, remarks = ?
-                        WHERE marks_id = ?
-                    ");
-                    $stmt->execute([$marks_obtained, $max_marks, $exam_date, $remarks, $existing['marks_id']]);
-                } else {
-                    // Insert
-                    $stmt = $pdo->prepare("
-                        INSERT INTO marks (student_id, subject_id, exam_type, marks_obtained, max_marks, exam_date, remarks)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ");
-                    $stmt->execute([$student_id, $subject_id, $exam_type, $marks_obtained, $max_marks, $exam_date, $remarks]);
+                foreach ($marks as $studentId => $obtainedMarks) {
+                    if ($obtainedMarks !== '') {
+                        $stmt = $pdo->prepare("
+                            INSERT INTO marks (student_id, subject_id, exam_type, max_marks, obtained_marks, faculty_id)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            ON DUPLICATE KEY UPDATE obtained_marks = ?, max_marks = ?, faculty_id = ?
+                        ");
+                        $stmt->execute([$studentId, $subjectId, $examType, $maxMarks, $obtainedMarks, $_SESSION['user_id'], $obtainedMarks, $maxMarks, $_SESSION['user_id']]);
+                    }
                 }
+                
+                $pdo->commit();
+                $message = 'Marks saved successfully!';
+            } catch (PDOException $e) {
+                $pdo->rollBack();
+                $error = 'Error saving marks: ' . $e->getMessage();
             }
         }
-        
-        $pdo->commit();
-        $success = "Marks saved successfully!";
-        
-        // Refresh students list
+    }
+}
+
+// Get selected subject students
+$selectedSubject = $_GET['subject'] ?? '';
+$selectedExam = $_GET['exam'] ?? 'midterm';
+$students = [];
+$existingMarks = [];
+
+if ($selectedSubject) {
+    $stmt = $pdo->prepare("SELECT course_id FROM subjects WHERE id = ?");
+    $stmt->execute([$selectedSubject]);
+    $subjectInfo = $stmt->fetch();
+    
+    if ($subjectInfo) {
         $stmt = $pdo->prepare("
-            SELECT 
-                u.user_id, u.first_name, u.last_name, u.email,
-                st.roll_number, st.semester,
-                m.marks_id, m.marks_obtained, m.max_marks, m.exam_type, m.exam_date, m.remarks
+            SELECT u.id, u.user_id, u.first_name, u.last_name, sd.roll_number
             FROM users u
-            JOIN students st ON u.user_id = st.user_id
-            LEFT JOIN marks m ON m.student_id = u.user_id 
-                AND m.subject_id = ? 
-                AND m.exam_type = ?
-            WHERE st.course_id = (SELECT course_id FROM subjects WHERE subject_id = ?)
-            AND u.status = 'active'
-            ORDER BY st.roll_number
+            JOIN student_details sd ON u.id = sd.user_id
+            WHERE sd.course_id = ? AND u.role = 'student' AND u.status = 'active'
+            ORDER BY sd.roll_number
         ");
-        $stmt->execute([$selected_subject, $exam_type, $selected_subject]);
-        $students = $stmt->fetchAll();
+        $stmt->execute([$subjectInfo['course_id']]);
+        $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
-    } catch (Exception $e) {
-        $pdo->rollBack();
-        $error = "Error saving marks: " . $e->getMessage();
+        $stmt = $pdo->prepare("
+            SELECT student_id, obtained_marks, max_marks FROM marks 
+            WHERE subject_id = ? AND exam_type = ?
+        ");
+        $stmt->execute([$selectedSubject, $selectedExam]);
+        while ($row = $stmt->fetch()) {
+            $existingMarks[$row['student_id']] = $row;
+        }
     }
 }
 ?>
@@ -124,274 +100,144 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_marks'])) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Marks Management - UMS</title>
+    <title><?php echo $pageTitle; ?> - UMS Faculty</title>
     <link rel="stylesheet" href="../assets/css/variables.css">
-    <link rel="stylesheet" href="../assets/css/style.css">
-    <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <link rel="stylesheet" href="../assets/css/base.css">
+    <link rel="stylesheet" href="../assets/css/layout.css">
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <link rel="stylesheet" href="../assets/css/utilities.css">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .admin-layout { display: flex; min-height: 100vh; background: var(--bg-secondary); }
+        .main-content { flex: 1; margin-left: 260px; display: flex; flex-direction: column; }
+        .content-wrapper { padding: 1.5rem; flex: 1; }
+        .page-header { margin-bottom: 1.5rem; }
+        .page-header h1 { margin: 0 0 0.25rem; font-size: 1.5rem; font-weight: 600; }
+        .page-header p { margin: 0; color: var(--text-secondary); }
+        .card { background: white; border-radius: 12px; box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 1.5rem; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-color); }
+        .card-header h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+        .card-body { padding: 1.5rem; }
+        .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
+        .form-group select, .form-group input { width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
+        .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; border-radius: 8px; font-size: 0.95rem; font-weight: 500; cursor: pointer; border: none; }
+        .btn svg { width: 18px; height: 18px; }
+        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary:hover { background: #0e7490; }
+        .alert { padding: 1rem 1.25rem; border-radius: 8px; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 0.75rem; }
+        .alert.success { background: #dcfce7; color: #166534; }
+        .alert.error { background: #fee2e2; color: #dc2626; }
+        .data-table { width: 100%; border-collapse: collapse; }
+        .data-table th, .data-table td { padding: 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }
+        .data-table th { background: var(--bg-secondary); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; color: var(--text-secondary); }
+        .data-table input[type="number"] { width: 80px; padding: 0.5rem; border: 1px solid var(--border-color); border-radius: 6px; }
+        .empty-state { text-align: center; padding: 3rem; color: var(--text-secondary); }
+        @media (max-width: 992px) { .main-content { margin-left: 0; } }
+    </style>
 </head>
 <body>
-    <div class="dashboard-layout">
-        <!-- Sidebar -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <a href="dashboard.php" class="logo">
-                    <div class="logo-icon">
-                        <i data-lucide="graduation-cap"></i>
-                    </div>
-                    <span class="logo-text">UMS</span>
-                </a>
-            </div>
-            
-            <nav class="sidebar-nav">
-                <ul>
-                    <li>
-                        <a href="dashboard.php">
-                            <i data-lucide="layout-dashboard"></i>
-                            <span>Dashboard</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="attendance.php">
-                            <i data-lucide="calendar-check"></i>
-                            <span>Attendance</span>
-                        </a>
-                    </li>
-                    <li class="active">
-                        <a href="marks.php">
-                            <i data-lucide="file-text"></i>
-                            <span>Marks</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="notes.php">
-                            <i data-lucide="book-open"></i>
-                            <span>Notes</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="students.php">
-                            <i data-lucide="users"></i>
-                            <span>Students</span>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            
-            <div class="sidebar-footer">
-                <a href="../api/auth/logout.php" class="logout-btn">
-                    <i data-lucide="log-out"></i>
-                    <span>Logout</span>
-                </a>
-            </div>
-        </aside>
+    <div class="admin-layout">
+        <?php include 'includes/sidebar.php'; ?>
         
-        <!-- Main Content -->
         <main class="main-content">
-            <header class="top-header">
-                <button class="menu-toggle" id="menuToggle">
-                    <i data-lucide="menu"></i>
-                </button>
-                
-                <div class="header-right">
-                    <div class="user-menu">
-                        <img src="../assets/images/default-avatar.png" alt="User" class="user-avatar">
-                        <span class="user-name"><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                    </div>
-                </div>
-            </header>
+            <?php include 'includes/header.php'; ?>
             
             <div class="content-wrapper">
                 <div class="page-header">
-                    <div class="page-title">
-                        <h1>Marks Management</h1>
-                        <p class="text-muted">Enter and manage student marks</p>
-                    </div>
+                    <h1>Upload Marks</h1>
+                    <p>Record student marks for exams</p>
                 </div>
                 
-                <?php if (isset($success)): ?>
-                <div class="alert alert-success">
-                    <i data-lucide="check-circle"></i>
-                    <?= $success ?>
-                </div>
+                <?php if ($message): ?>
+                    <div class="alert success"><i data-lucide="check-circle"></i> <?php echo htmlspecialchars($message); ?></div>
                 <?php endif; ?>
                 
-                <?php if (isset($error)): ?>
-                <div class="alert alert-error">
-                    <i data-lucide="alert-circle"></i>
-                    <?= $error ?>
-                </div>
+                <?php if ($error): ?>
+                    <div class="alert error"><i data-lucide="alert-circle"></i> <?php echo htmlspecialchars($error); ?></div>
                 <?php endif; ?>
                 
-                <!-- Filter Section -->
-                <div class="card mb-4">
+                <div class="card">
+                    <div class="card-header"><h3>Select Subject & Exam</h3></div>
                     <div class="card-body">
-                        <form method="GET" class="flex gap-4 flex-wrap items-end">
-                            <div class="form-group mb-0" style="flex: 1; min-width: 200px;">
-                                <label class="form-label">Subject</label>
-                                <select name="subject_id" class="form-select" required onchange="this.form.submit()">
-                                    <option value="">Select Subject</option>
-                                    <?php foreach ($subjects as $subject): ?>
-                                    <option value="<?= $subject['subject_id'] ?>" <?= $selected_subject == $subject['subject_id'] ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($subject['subject_name']) ?> (<?= htmlspecialchars($subject['course_name']) ?>)
-                                    </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="form-group mb-0" style="min-width: 150px;">
-                                <label class="form-label">Exam Type</label>
-                                <select name="exam_type" class="form-select" onchange="this.form.submit()">
-                                    <option value="midterm" <?= $exam_type == 'midterm' ? 'selected' : '' ?>>Midterm</option>
-                                    <option value="final" <?= $exam_type == 'final' ? 'selected' : '' ?>>Final</option>
-                                    <option value="quiz" <?= $exam_type == 'quiz' ? 'selected' : '' ?>>Quiz</option>
-                                    <option value="assignment" <?= $exam_type == 'assignment' ? 'selected' : '' ?>>Assignment</option>
-                                    <option value="practical" <?= $exam_type == 'practical' ? 'selected' : '' ?>>Practical</option>
-                                </select>
+                        <form method="GET" action="">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="subject">Subject</label>
+                                    <select name="subject" id="subject" onchange="this.form.submit()">
+                                        <option value="">Select Subject</option>
+                                        <?php foreach ($assignedSubjects as $subject): ?>
+                                            <option value="<?php echo $subject['subject_id']; ?>" <?php echo $selectedSubject == $subject['subject_id'] ? 'selected' : ''; ?>>
+                                                <?php echo htmlspecialchars($subject['subject_name'] . ' (' . $subject['course_code'] . ')'); ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="exam">Exam Type</label>
+                                    <select name="exam" id="exam" onchange="this.form.submit()">
+                                        <option value="midterm" <?php echo $selectedExam === 'midterm' ? 'selected' : ''; ?>>Midterm</option>
+                                        <option value="final" <?php echo $selectedExam === 'final' ? 'selected' : ''; ?>>Final</option>
+                                        <option value="quiz" <?php echo $selectedExam === 'quiz' ? 'selected' : ''; ?>>Quiz</option>
+                                        <option value="assignment" <?php echo $selectedExam === 'assignment' ? 'selected' : ''; ?>>Assignment</option>
+                                    </select>
+                                </div>
                             </div>
                         </form>
                     </div>
                 </div>
                 
-                <?php if ($selected_subject && $subject_info): ?>
-                <!-- Marks Entry Form -->
-                <div class="card">
-                    <div class="card-header">
-                        <h3 class="card-title">
-                            <?= htmlspecialchars($subject_info['subject_name']) ?> - <?= ucfirst($exam_type) ?> Marks
-                        </h3>
-                    </div>
-                    <div class="card-body">
-                        <?php if (empty($students)): ?>
-                        <div class="empty-state">
-                            <i data-lucide="users" style="width: 48px; height: 48px;"></i>
-                            <h3>No Students Found</h3>
-                            <p class="text-muted">No students are enrolled in this course.</p>
-                        </div>
-                        <?php else: ?>
-                        <form method="POST">
-                            <input type="hidden" name="subject_id" value="<?= $selected_subject ?>">
-                            <input type="hidden" name="exam_type" value="<?= $exam_type ?>">
-                            
-                            <div class="flex gap-4 mb-4 flex-wrap">
-                                <div class="form-group mb-0" style="width: 150px;">
-                                    <label class="form-label required">Max Marks</label>
-                                    <input type="number" name="max_marks" class="form-input" 
-                                           value="<?= $students[0]['max_marks'] ?? 100 ?>" 
-                                           min="1" required>
+                <?php if ($selectedSubject && !empty($students)): ?>
+                    <div class="card">
+                        <div class="card-header"><h3>Enter Marks</h3></div>
+                        <div class="card-body">
+                            <form method="POST" action="">
+                                <input type="hidden" name="action" value="save_marks">
+                                <input type="hidden" name="subject_id" value="<?php echo $selectedSubject; ?>">
+                                <input type="hidden" name="exam_type" value="<?php echo $selectedExam; ?>">
+                                
+                                <div class="form-group" style="max-width: 200px; margin-bottom: 1rem;">
+                                    <label for="max_marks">Maximum Marks</label>
+                                    <input type="number" name="max_marks" id="max_marks" value="100" min="1">
                                 </div>
-                                <div class="form-group mb-0" style="width: 180px;">
-                                    <label class="form-label required">Exam Date</label>
-                                    <input type="date" name="exam_date" class="form-input" 
-                                           value="<?= $students[0]['exam_date'] ?? date('Y-m-d') ?>" required>
-                                </div>
-                            </div>
-                            
-                            <div class="table-responsive">
+                                
                                 <table class="data-table">
                                     <thead>
                                         <tr>
                                             <th>Roll No</th>
                                             <th>Student Name</th>
-                                            <th>Semester</th>
-                                            <th style="width: 120px;">Marks</th>
-                                            <th style="width: 200px;">Remarks</th>
-                                            <th>Status</th>
+                                            <th>Marks Obtained</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         <?php foreach ($students as $student): ?>
-                                        <tr>
-                                            <td><?= htmlspecialchars($student['roll_number']) ?></td>
-                                            <td>
-                                                <div class="user-info">
-                                                    <span class="user-name"><?= htmlspecialchars($student['first_name'] . ' ' . $student['last_name']) ?></span>
-                                                    <span class="user-email"><?= htmlspecialchars($student['email']) ?></span>
-                                                </div>
-                                            </td>
-                                            <td>Semester <?= $student['semester'] ?></td>
-                                            <td>
-                                                <input type="number" 
-                                                       name="marks[<?= $student['user_id'] ?>]" 
-                                                       class="form-input marks-input"
-                                                       value="<?= $student['marks_obtained'] ?? '' ?>"
-                                                       min="0" 
-                                                       max="100"
-                                                       step="0.5"
-                                                       placeholder="--">
-                                            </td>
-                                            <td>
-                                                <input type="text" 
-                                                       name="remarks[<?= $student['user_id'] ?>]" 
-                                                       class="form-input"
-                                                       value="<?= htmlspecialchars($student['remarks'] ?? '') ?>"
-                                                       placeholder="Optional">
-                                            </td>
-                                            <td>
-                                                <?php if ($student['marks_obtained'] !== null): ?>
-                                                    <?php 
-                                                    $percentage = ($student['marks_obtained'] / $student['max_marks']) * 100;
-                                                    $status_class = $percentage >= 40 ? 'badge-success' : 'badge-danger';
-                                                    $status_text = $percentage >= 40 ? 'Pass' : 'Fail';
-                                                    ?>
-                                                    <span class="badge <?= $status_class ?>"><?= $status_text ?> (<?= number_format($percentage, 1) ?>%)</span>
-                                                <?php else: ?>
-                                                    <span class="badge badge-secondary">Not Entered</span>
-                                                <?php endif; ?>
-                                            </td>
-                                        </tr>
+                                            <tr>
+                                                <td><?php echo htmlspecialchars($student['roll_number'] ?? $student['user_id']); ?></td>
+                                                <td><?php echo htmlspecialchars($student['first_name'] . ' ' . $student['last_name']); ?></td>
+                                                <td>
+                                                    <input type="number" name="marks[<?php echo $student['id']; ?>]" 
+                                                        value="<?php echo $existingMarks[$student['id']]['obtained_marks'] ?? ''; ?>" 
+                                                        min="0" max="100" step="0.5">
+                                                </td>
+                                            </tr>
                                         <?php endforeach; ?>
                                     </tbody>
                                 </table>
-                            </div>
-                            
-                            <div class="flex justify-end gap-3 mt-4">
-                                <button type="submit" name="save_marks" class="btn btn-primary">
-                                    <i data-lucide="save"></i>
-                                    Save Marks
-                                </button>
-                            </div>
-                        </form>
-                        <?php endif; ?>
-                    </div>
-                </div>
-                <?php else: ?>
-                <div class="card">
-                    <div class="card-body">
-                        <div class="empty-state">
-                            <i data-lucide="file-text" style="width: 48px; height: 48px;"></i>
-                            <h3>Select a Subject</h3>
-                            <p class="text-muted">Please select a subject and exam type to enter marks.</p>
+                                
+                                <div style="margin-top: 1.5rem; text-align: right;">
+                                    <button type="submit" class="btn btn-primary"><i data-lucide="save"></i> Save Marks</button>
+                                </div>
+                            </form>
                         </div>
                     </div>
-                </div>
+                <?php elseif ($selectedSubject): ?>
+                    <div class="card"><div class="card-body"><div class="empty-state"><i data-lucide="users"></i><p>No students found</p></div></div></div>
+                <?php else: ?>
+                    <div class="card"><div class="card-body"><div class="empty-state"><i data-lucide="file-text"></i><p>Select a subject to enter marks</p></div></div></div>
                 <?php endif; ?>
             </div>
         </main>
     </div>
-    
-    <script>
-        lucide.createIcons();
-        
-        // Sidebar toggle
-        document.getElementById('menuToggle').addEventListener('click', function() {
-            document.getElementById('sidebar').classList.toggle('open');
-        });
-        
-        // Auto-calculate percentage on marks input
-        document.querySelectorAll('.marks-input').forEach(input => {
-            input.addEventListener('input', function() {
-                const maxMarks = document.querySelector('input[name="max_marks"]').value;
-                if (this.value && maxMarks) {
-                    const percentage = (this.value / maxMarks) * 100;
-                    const statusCell = this.closest('tr').querySelector('td:last-child');
-                    if (percentage >= 40) {
-                        statusCell.innerHTML = `<span class="badge badge-success">Pass (${percentage.toFixed(1)}%)</span>`;
-                    } else {
-                        statusCell.innerHTML = `<span class="badge badge-danger">Fail (${percentage.toFixed(1)}%)</span>`;
-                    }
-                }
-            });
-        });
-    </script>
+    <script>lucide.createIcons();</script>
 </body>
 </html>

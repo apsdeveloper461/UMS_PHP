@@ -1,465 +1,235 @@
 <?php
-require_once '../config.php';
-require_once '../includes/Auth.php';
+/**
+ * UMS - Faculty Students View
+ */
+require_once '../includes/config.php';
+require_once '../includes/auth.php';
 
-$auth = new Auth();
-$auth->requireRole('faculty');
+requireRole('faculty');
 
-$faculty_id = $_SESSION['user_id'];
+$pageTitle = 'Students';
+$currentPage = 'students';
 
-// Get faculty's department
-$stmt = $pdo->prepare("SELECT department_id FROM faculty_details WHERE user_id = ?");
-$stmt->execute([$faculty_id]);
-$faculty_dept = $stmt->fetch();
-
-// Get courses in faculty's department
+// Get faculty's assigned subjects
 $stmt = $pdo->prepare("
-    SELECT c.* FROM courses c
-    WHERE c.department_id = ?
-    ORDER BY c.course_name
+    SELECT fs.*, s.id as subject_id, s.subject_code, s.subject_name, c.id as course_id, c.course_name
+    FROM faculty_subjects fs
+    JOIN subjects s ON fs.subject_id = s.id
+    JOIN courses c ON s.course_id = c.id
+    WHERE fs.faculty_id = ?
+    ORDER BY s.subject_name
 ");
-$stmt->execute([$faculty_dept['department_id']]);
-$courses = $stmt->fetchAll();
+$stmt->execute([$_SESSION['user_id']]);
+$assignedSubjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-$selected_course = $_GET['course_id'] ?? '';
-$selected_semester = $_GET['semester'] ?? '';
-$search = $_GET['search'] ?? '';
+$selectedSubject = $_GET['subject_id'] ?? '';
+$students = [];
+$subjectInfo = null;
 
-// Build query for students
-$query = "
-    SELECT 
-        u.user_id, u.first_name, u.last_name, u.email, u.phone, u.status,
-        s.roll_number, s.semester, s.admission_date,
-        c.course_name, c.course_code
-    FROM users u
-    JOIN students s ON u.user_id = s.user_id
-    JOIN courses c ON s.course_id = c.course_id
-    WHERE c.department_id = ?
-";
-$params = [$faculty_dept['department_id']];
-
-if ($selected_course) {
-    $query .= " AND s.course_id = ?";
-    $params[] = $selected_course;
+if ($selectedSubject) {
+    // Get subject info
+    foreach ($assignedSubjects as $subj) {
+        if ($subj['subject_id'] == $selectedSubject) {
+            $subjectInfo = $subj;
+            break;
+        }
+    }
+    
+    if ($subjectInfo) {
+        // Get students enrolled in the course
+        $stmt = $pdo->prepare("
+            SELECT sd.*, u.email
+            FROM student_details sd
+            JOIN users u ON sd.user_id = u.id
+            WHERE sd.course_id = ?
+            ORDER BY sd.first_name, sd.last_name
+        ");
+        $stmt->execute([$subjectInfo['course_id']]);
+        $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        
+        // Get attendance and marks summary for each student
+        foreach ($students as &$student) {
+            // Total attendance for this subject
+            $stmt = $pdo->prepare("
+                SELECT 
+                    COUNT(*) as total_classes,
+                    SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) as present_count
+                FROM attendance 
+                WHERE student_id = ? AND subject_id = ?
+            ");
+            $stmt->execute([$student['user_id'], $selectedSubject]);
+            $attendance = $stmt->fetch(PDO::FETCH_ASSOC);
+            $student['attendance'] = $attendance;
+            
+            // Get marks for this subject
+            $stmt = $pdo->prepare("
+                SELECT exam_type, marks, max_marks
+                FROM marks
+                WHERE student_id = ? AND subject_id = ?
+            ");
+            $stmt->execute([$student['user_id'], $selectedSubject]);
+            $student['marks'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        }
+    }
 }
-
-if ($selected_semester) {
-    $query .= " AND s.semester = ?";
-    $params[] = $selected_semester;
-}
-
-if ($search) {
-    $query .= " AND (u.first_name LIKE ? OR u.last_name LIKE ? OR s.roll_number LIKE ? OR u.email LIKE ?)";
-    $search_term = "%$search%";
-    $params = array_merge($params, [$search_term, $search_term, $search_term, $search_term]);
-}
-
-$query .= " ORDER BY s.roll_number";
-
-$stmt = $pdo->prepare($query);
-$stmt->execute($params);
-$students = $stmt->fetchAll();
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Students - UMS</title>
+    <title><?php echo $pageTitle; ?> - UMS Faculty</title>
     <link rel="stylesheet" href="../assets/css/variables.css">
-    <link rel="stylesheet" href="../assets/css/style.css">
-    <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <link rel="stylesheet" href="../assets/css/base.css">
+    <link rel="stylesheet" href="../assets/css/layout.css">
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <link rel="stylesheet" href="../assets/css/utilities.css">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .admin-layout { display: flex; min-height: 100vh; background: var(--bg-secondary); }
+        .main-content { flex: 1; margin-left: 260px; display: flex; flex-direction: column; }
+        .content-wrapper { padding: 1.5rem; flex: 1; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+        .page-header h1 { margin: 0 0 0.25rem; font-size: 1.5rem; font-weight: 600; }
+        .page-header p { margin: 0; color: var(--text-secondary); }
+        .card { background: white; border-radius: 12px; box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 1.5rem; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-color); }
+        .card-header h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+        .card-body { padding: 1.5rem; }
+        .form-row { display: flex; gap: 1rem; align-items: flex-end; }
+        .form-group { margin-bottom: 0; flex: 1; }
+        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
+        .form-group select { width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
+        .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; border-radius: 8px; font-size: 0.95rem; font-weight: 500; cursor: pointer; border: none; }
+        .btn svg { width: 18px; height: 18px; }
+        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary:hover { background: #0e7490; }
+        .table-responsive { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 0.875rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }
+        th { background: var(--bg-secondary); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; color: var(--text-secondary); }
+        tbody tr:hover { background: var(--bg-secondary); }
+        .empty-state { text-align: center; padding: 3rem; color: var(--text-secondary); }
+        .badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
+        .badge-success { background: #dcfce7; color: #166534; }
+        .badge-warning { background: #fef3c7; color: #92400e; }
+        .badge-danger { background: #fee2e2; color: #dc2626; }
+        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .stats-mini { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+        .stats-mini span { font-size: 0.75rem; }
+        @media (max-width: 992px) { .main-content { margin-left: 0; } .form-row { flex-direction: column; } }
+    </style>
 </head>
 <body>
-    <div class="dashboard-layout">
-        <!-- Sidebar -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <a href="dashboard.php" class="logo">
-                    <div class="logo-icon">
-                        <i data-lucide="graduation-cap"></i>
-                    </div>
-                    <span class="logo-text">UMS</span>
-                </a>
-            </div>
-            
-            <nav class="sidebar-nav">
-                <ul>
-                    <li>
-                        <a href="dashboard.php">
-                            <i data-lucide="layout-dashboard"></i>
-                            <span>Dashboard</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="attendance.php">
-                            <i data-lucide="calendar-check"></i>
-                            <span>Attendance</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="marks.php">
-                            <i data-lucide="file-text"></i>
-                            <span>Marks</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="notes.php">
-                            <i data-lucide="book-open"></i>
-                            <span>Notes</span>
-                        </a>
-                    </li>
-                    <li class="active">
-                        <a href="students.php">
-                            <i data-lucide="users"></i>
-                            <span>Students</span>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            
-            <div class="sidebar-footer">
-                <a href="../api/auth/logout.php" class="logout-btn">
-                    <i data-lucide="log-out"></i>
-                    <span>Logout</span>
-                </a>
-            </div>
-        </aside>
+    <div class="admin-layout">
+        <?php include 'includes/sidebar.php'; ?>
         
-        <!-- Main Content -->
         <main class="main-content">
-            <header class="top-header">
-                <button class="menu-toggle" id="menuToggle">
-                    <i data-lucide="menu"></i>
-                </button>
-                
-                <div class="header-right">
-                    <div class="user-menu">
-                        <img src="../assets/images/default-avatar.png" alt="User" class="user-avatar">
-                        <span class="user-name"><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                    </div>
-                </div>
-            </header>
+            <?php include 'includes/header.php'; ?>
             
             <div class="content-wrapper">
                 <div class="page-header">
-                    <div class="page-title">
+                    <div>
                         <h1>Students</h1>
-                        <p class="text-muted">View students in your department</p>
+                        <p>View students enrolled in your subjects</p>
                     </div>
                 </div>
                 
-                <!-- Filter Section -->
-                <div class="card mb-4">
+                <div class="card">
+                    <div class="card-header"><h3>Select Subject</h3></div>
                     <div class="card-body">
-                        <form method="GET" class="flex gap-4 flex-wrap items-end">
-                            <div class="form-group mb-0" style="flex: 1; min-width: 200px;">
-                                <label class="form-label">Course</label>
-                                <select name="course_id" class="form-select" onchange="this.form.submit()">
-                                    <option value="">All Courses</option>
-                                    <?php foreach ($courses as $course): ?>
-                                    <option value="<?= $course['course_id'] ?>" <?= $selected_course == $course['course_id'] ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($course['course_name']) ?>
-                                    </option>
+                        <form method="GET" class="form-row">
+                            <div class="form-group">
+                                <label for="subject_id">Subject</label>
+                                <select name="subject_id" id="subject_id" onchange="this.form.submit()">
+                                    <option value="">Select Subject</option>
+                                    <?php foreach ($assignedSubjects as $subject): ?>
+                                        <option value="<?php echo $subject['subject_id']; ?>" <?php echo ($selectedSubject == $subject['subject_id']) ? 'selected' : ''; ?>>
+                                            <?php echo htmlspecialchars($subject['subject_name'] . ' (' . $subject['course_name'] . ')'); ?>
+                                        </option>
                                     <?php endforeach; ?>
                                 </select>
-                            </div>
-                            <div class="form-group mb-0" style="min-width: 150px;">
-                                <label class="form-label">Semester</label>
-                                <select name="semester" class="form-select" onchange="this.form.submit()">
-                                    <option value="">All Semesters</option>
-                                    <?php for ($i = 1; $i <= 8; $i++): ?>
-                                    <option value="<?= $i ?>" <?= $selected_semester == $i ? 'selected' : '' ?>>
-                                        Semester <?= $i ?>
-                                    </option>
-                                    <?php endfor; ?>
-                                </select>
-                            </div>
-                            <div class="form-group mb-0" style="flex: 1; min-width: 200px;">
-                                <label class="form-label">Search</label>
-                                <div class="input-group">
-                                    <input type="text" name="search" class="form-input" 
-                                           placeholder="Name, Roll No, Email..." value="<?= htmlspecialchars($search) ?>">
-                                    <button type="submit" class="btn btn-primary">
-                                        <i data-lucide="search"></i>
-                                    </button>
-                                </div>
                             </div>
                         </form>
                     </div>
                 </div>
                 
-                <!-- Students Table -->
+                <?php if ($selectedSubject && $subjectInfo): ?>
                 <div class="card">
                     <div class="card-header">
-                        <h3 class="card-title">Students List</h3>
-                        <span class="badge badge-primary"><?= count($students) ?> students</span>
+                        <h3>Students - <?php echo htmlspecialchars($subjectInfo['subject_name']); ?> (<?php echo count($students); ?>)</h3>
                     </div>
-                    <div class="card-body p-0">
+                    <div class="card-body">
                         <?php if (empty($students)): ?>
-                        <div class="empty-state p-6">
-                            <i data-lucide="users" style="width: 48px; height: 48px;"></i>
-                            <h3>No Students Found</h3>
-                            <p class="text-muted">No students match your search criteria.</p>
-                        </div>
+                            <div class="empty-state">
+                                <i data-lucide="users"></i>
+                                <p>No students enrolled in this course</p>
+                            </div>
                         <?php else: ?>
-                        <div class="table-responsive">
-                            <table class="data-table">
-                                <thead>
-                                    <tr>
-                                        <th>Roll Number</th>
-                                        <th>Student</th>
-                                        <th>Course</th>
-                                        <th>Semester</th>
-                                        <th>Contact</th>
-                                        <th>Status</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach ($students as $student): ?>
-                                    <tr>
-                                        <td>
-                                            <span class="font-medium"><?= htmlspecialchars($student['roll_number']) ?></span>
-                                        </td>
-                                        <td>
-                                            <div class="user-info">
-                                                <div class="user-avatar-sm">
-                                                    <?= strtoupper(substr($student['first_name'], 0, 1) . substr($student['last_name'], 0, 1)) ?>
+                            <div class="table-responsive">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>#</th>
+                                            <th>Student</th>
+                                            <th>Roll No</th>
+                                            <th>Email</th>
+                                            <th>Attendance</th>
+                                            <th>Marks</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($students as $index => $student): 
+                                            $attendance = $student['attendance'];
+                                            $total = $attendance['total_classes'] ?? 0;
+                                            $present = $attendance['present_count'] ?? 0;
+                                            $percentage = $total > 0 ? round(($present / $total) * 100) : 0;
+                                            
+                                            $badgeClass = 'badge-success';
+                                            if ($percentage < 75) $badgeClass = 'badge-warning';
+                                            if ($percentage < 50) $badgeClass = 'badge-danger';
+                                        ?>
+                                        <tr>
+                                            <td><?php echo $index + 1; ?></td>
+                                            <td>
+                                                <strong><?php echo htmlspecialchars($student['first_name'] . ' ' . $student['last_name']); ?></strong>
+                                            </td>
+                                            <td><?php echo htmlspecialchars($student['roll_number'] ?? '-'); ?></td>
+                                            <td><?php echo htmlspecialchars($student['email']); ?></td>
+                                            <td>
+                                                <span class="badge <?php echo $badgeClass; ?>">
+                                                    <?php echo $present; ?>/<?php echo $total; ?> (<?php echo $percentage; ?>%)
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <div class="stats-mini">
+                                                    <?php if (empty($student['marks'])): ?>
+                                                        <span class="badge badge-info">No marks</span>
+                                                    <?php else: ?>
+                                                        <?php foreach ($student['marks'] as $mark): ?>
+                                                            <span class="badge badge-info">
+                                                                <?php echo htmlspecialchars(ucfirst($mark['exam_type'])); ?>: 
+                                                                <?php echo $mark['marks']; ?>/<?php echo $mark['max_marks'] ?? 100; ?>
+                                                            </span>
+                                                        <?php endforeach; ?>
+                                                    <?php endif; ?>
                                                 </div>
-                                                <div>
-                                                    <span class="user-name"><?= htmlspecialchars($student['first_name'] . ' ' . $student['last_name']) ?></span>
-                                                    <span class="user-email"><?= htmlspecialchars($student['email']) ?></span>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td>
-                                            <span class="badge badge-secondary"><?= htmlspecialchars($student['course_code']) ?></span>
-                                            <?= htmlspecialchars($student['course_name']) ?>
-                                        </td>
-                                        <td>Semester <?= $student['semester'] ?></td>
-                                        <td>
-                                            <?php if ($student['phone']): ?>
-                                            <a href="tel:<?= htmlspecialchars($student['phone']) ?>" class="text-muted">
-                                                <?= htmlspecialchars($student['phone']) ?>
-                                            </a>
-                                            <?php else: ?>
-                                            <span class="text-muted">--</span>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <span class="badge badge-<?= $student['status'] === 'active' ? 'success' : 'warning' ?>">
-                                                <?= ucfirst($student['status']) ?>
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <button class="btn btn-sm btn-secondary" onclick="viewStudent(<?= $student['user_id'] ?>)">
-                                                <i data-lucide="eye"></i>
-                                                View
-                                            </button>
-                                        </td>
-                                    </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
+                                            </td>
+                                        </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
                         <?php endif; ?>
                     </div>
                 </div>
+                <?php endif; ?>
             </div>
         </main>
     </div>
     
-    <!-- Student Details Modal -->
-    <div class="modal-overlay" id="studentModal">
-        <div class="modal">
-            <div class="modal-header">
-                <h3 class="modal-title">Student Details</h3>
-                <button class="modal-close" onclick="closeModal('studentModal')">
-                    <i data-lucide="x"></i>
-                </button>
-            </div>
-            <div class="modal-body" id="studentDetails">
-                <div class="loading-spinner">
-                    <i data-lucide="loader-2" class="spin"></i>
-                    Loading...
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" onclick="closeModal('studentModal')">Close</button>
-            </div>
-        </div>
-    </div>
-    
-    <style>
-        .user-avatar-sm {
-            width: 36px;
-            height: 36px;
-            border-radius: var(--radius-full);
-            background: linear-gradient(135deg, var(--primary), var(--primary-600));
-            color: var(--white);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: var(--text-xs);
-            font-weight: var(--font-semibold);
-            flex-shrink: 0;
-        }
-        
-        .user-info {
-            display: flex;
-            align-items: center;
-            gap: var(--spacing-3);
-        }
-        
-        .user-info .user-name {
-            display: block;
-            font-weight: var(--font-medium);
-        }
-        
-        .user-info .user-email {
-            display: block;
-            font-size: var(--text-xs);
-            color: var(--text-muted);
-        }
-        
-        .input-group {
-            display: flex;
-            gap: var(--spacing-2);
-        }
-        
-        .input-group .form-input {
-            flex: 1;
-        }
-        
-        .loading-spinner {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            padding: var(--spacing-6);
-            gap: var(--spacing-2);
-        }
-        
-        .spin {
-            animation: spin 1s linear infinite;
-        }
-        
-        @keyframes spin {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(360deg); }
-        }
-        
-        .student-detail-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: var(--spacing-4);
-        }
-        
-        .detail-item {
-            padding: var(--spacing-3);
-            background: var(--bg-secondary);
-            border-radius: var(--radius-default);
-        }
-        
-        .detail-label {
-            font-size: var(--text-xs);
-            color: var(--text-muted);
-            margin-bottom: var(--spacing-1);
-        }
-        
-        .detail-value {
-            font-weight: var(--font-medium);
-        }
-    </style>
-    
     <script>
         lucide.createIcons();
-        
-        // Sidebar toggle
-        document.getElementById('menuToggle').addEventListener('click', function() {
-            document.getElementById('sidebar').classList.toggle('open');
-        });
-        
-        // Modal functions
-        function openModal(id) {
-            document.getElementById(id).classList.add('active');
-            document.body.style.overflow = 'hidden';
-        }
-        
-        function closeModal(id) {
-            document.getElementById(id).classList.remove('active');
-            document.body.style.overflow = '';
-        }
-        
-        // View student details
-        function viewStudent(studentId) {
-            openModal('studentModal');
-            const detailsDiv = document.getElementById('studentDetails');
-            detailsDiv.innerHTML = `<div class="loading-spinner"><i data-lucide="loader-2" class="spin"></i>Loading...</div>`;
-            lucide.createIcons();
-            
-            // Fetch student details via AJAX
-            fetch(`../api/students/get.php?id=${studentId}`)
-                .then(response => response.json())
-                .then(data => {
-                    if (data.success) {
-                        const student = data.student;
-                        detailsDiv.innerHTML = `
-                            <div class="student-detail-grid">
-                                <div class="detail-item">
-                                    <div class="detail-label">Full Name</div>
-                                    <div class="detail-value">${student.first_name} ${student.last_name}</div>
-                                </div>
-                                <div class="detail-item">
-                                    <div class="detail-label">Roll Number</div>
-                                    <div class="detail-value">${student.roll_number}</div>
-                                </div>
-                                <div class="detail-item">
-                                    <div class="detail-label">Email</div>
-                                    <div class="detail-value">${student.email}</div>
-                                </div>
-                                <div class="detail-item">
-                                    <div class="detail-label">Phone</div>
-                                    <div class="detail-value">${student.phone || '--'}</div>
-                                </div>
-                                <div class="detail-item">
-                                    <div class="detail-label">Course</div>
-                                    <div class="detail-value">${student.course_name}</div>
-                                </div>
-                                <div class="detail-item">
-                                    <div class="detail-label">Semester</div>
-                                    <div class="detail-value">Semester ${student.semester}</div>
-                                </div>
-                                <div class="detail-item">
-                                    <div class="detail-label">Admission Date</div>
-                                    <div class="detail-value">${student.admission_date || '--'}</div>
-                                </div>
-                                <div class="detail-item">
-                                    <div class="detail-label">Status</div>
-                                    <div class="detail-value"><span class="badge badge-${student.status === 'active' ? 'success' : 'warning'}">${student.status}</span></div>
-                                </div>
-                            </div>
-                        `;
-                    } else {
-                        detailsDiv.innerHTML = `<div class="alert alert-error">${data.message}</div>`;
-                    }
-                })
-                .catch(error => {
-                    detailsDiv.innerHTML = `<div class="alert alert-error">Failed to load student details</div>`;
-                });
-        }
-        
-        // Close modal on overlay click
-        document.querySelectorAll('.modal-overlay').forEach(overlay => {
-            overlay.addEventListener('click', function(e) {
-                if (e.target === this) {
-                    this.classList.remove('active');
-                    document.body.style.overflow = '';
-                }
-            });
-        });
     </script>
 </body>
 </html>
