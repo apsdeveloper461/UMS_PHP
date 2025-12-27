@@ -93,7 +93,8 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
             </a>
         </div>
 
-       
+        
+    </nav>
 
     <div class="sidebar-footer">
         <div class="sidebar-user">
@@ -107,7 +108,6 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
         </div>
     </div>
 </aside>
-
 
 <!-- Sidebar Overlay for Mobile -->
 <div class="sidebar-overlay" onclick="toggleSidebar()"></div>

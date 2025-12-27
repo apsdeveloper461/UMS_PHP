@@ -19,7 +19,7 @@ $headerUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
     </div>
     
     <div class="header-right">
-        <a href="settings.php" class="header-user">
+        <a href="#" class="header-user">
             <div class="header-user-avatar">
                 <?php echo strtoupper(substr($headerUserName, 0, 1)); ?>
             </div>
