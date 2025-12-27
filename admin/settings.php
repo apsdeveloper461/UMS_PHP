@@ -188,6 +188,39 @@ $stats['subjects'] = $stmt->fetch()['total'];
             color: var(--text-secondary);
         }
         
+        /* Password Toggle Styles */
+        .password-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+        
+        .password-wrapper input {
+            padding-right: 45px;
+        }
+        
+        .password-toggle {
+            position: absolute;
+            right: 10px;
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 5px;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .password-toggle:hover {
+            color: var(--primary-color);
+        }
+        
+        .password-toggle svg {
+            width: 18px;
+            height: 18px;
+        }
+        
         .btn {
             display: inline-flex;
             align-items: center;
@@ -385,17 +418,32 @@ $stats['subjects'] = $stmt->fetch()['total'];
                                 
                                 <div class="form-group">
                                     <label for="current_password">Current Password</label>
-                                    <input type="password" id="current_password" name="current_password" required>
+                                    <div class="password-wrapper">
+                                        <input type="password" id="current_password" name="current_password" required>
+                                        <button type="button" class="password-toggle" onclick="togglePassword('current_password')">
+                                            <i data-lucide="eye" id="current_password-eye"></i>
+                                        </button>
+                                    </div>
                                 </div>
                                 
                                 <div class="form-group">
                                     <label for="new_password">New Password</label>
-                                    <input type="password" id="new_password" name="new_password" required minlength="6">
+                                    <div class="password-wrapper">
+                                        <input type="password" id="new_password" name="new_password" required minlength="6">
+                                        <button type="button" class="password-toggle" onclick="togglePassword('new_password')">
+                                            <i data-lucide="eye" id="new_password-eye"></i>
+                                        </button>
+                                    </div>
                                 </div>
                                 
                                 <div class="form-group">
                                     <label for="confirm_password">Confirm New Password</label>
-                                    <input type="password" id="confirm_password" name="confirm_password" required minlength="6">
+                                    <div class="password-wrapper">
+                                        <input type="password" id="confirm_password" name="confirm_password" required minlength="6">
+                                        <button type="button" class="password-toggle" onclick="togglePassword('confirm_password')">
+                                            <i data-lucide="eye" id="confirm_password-eye"></i>
+                                        </button>
+                                    </div>
                                 </div>
                                 
                                 <button type="submit" class="btn btn-primary btn-block">
@@ -472,6 +520,21 @@ $stats['subjects'] = $stmt->fetch()['total'];
     
     <script>
         lucide.createIcons();
+        
+        // Password toggle function
+        function togglePassword(inputId) {
+            const input = document.getElementById(inputId);
+            const eyeIcon = document.getElementById(inputId + '-eye');
+            
+            if (input.type === 'password') {
+                input.type = 'text';
+                eyeIcon.setAttribute('data-lucide', 'eye-off');
+            } else {
+                input.type = 'password';
+                eyeIcon.setAttribute('data-lucide', 'eye');
+            }
+            lucide.createIcons();
+        }
     </script>
 </body>
 </html>

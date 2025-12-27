@@ -282,6 +282,39 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
             box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.1);
         }
         
+        /* Password Toggle Styles */
+        .password-wrapper {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+        
+        .password-wrapper input {
+            padding-right: 45px;
+        }
+        
+        .password-toggle {
+            position: absolute;
+            right: 10px;
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 5px;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .password-toggle:hover {
+            color: var(--primary-color);
+        }
+        
+        .password-toggle svg {
+            width: 18px;
+            height: 18px;
+        }
+        
         /* Table Styles */
         .table-container {
             background: white;
@@ -777,7 +810,12 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     
                     <div class="form-group">
                         <label for="password">Password <span id="passwordHint">*</span></label>
-                        <input type="password" id="password" name="password">
+                        <div class="password-wrapper">
+                            <input type="password" id="password" name="password">
+                            <button type="button" class="password-toggle" onclick="togglePassword('password')">
+                                <i data-lucide="eye" id="password-eye"></i>
+                            </button>
+                        </div>
                     </div>
                     
                     <div class="form-group">
@@ -827,6 +865,21 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
         lucide.createIcons();
         
         let deleteUserId = null;
+        
+        // Password toggle function
+        function togglePassword(inputId) {
+            const input = document.getElementById(inputId);
+            const eyeIcon = document.getElementById(inputId + '-eye');
+            
+            if (input.type === 'password') {
+                input.type = 'text';
+                eyeIcon.setAttribute('data-lucide', 'eye-off');
+            } else {
+                input.type = 'password';
+                eyeIcon.setAttribute('data-lucide', 'eye');
+            }
+            lucide.createIcons();
+        }
         
         // Modal functions
         function openModal(mode, userId = null) {

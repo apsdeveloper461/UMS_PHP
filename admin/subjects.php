@@ -284,6 +284,14 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
             border-radius: 6px;
             cursor: pointer;
             color: var(--text-secondary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .btn-icon svg {
+            width: 18px;
+            height: 18px;
         }
         
         .btn-icon:hover { background: var(--bg-secondary); color: var(--primary-color); }
@@ -325,6 +333,11 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
             font-weight: 500;
             cursor: pointer;
             border: none;
+        }
+        
+        .btn svg {
+            width: 18px;
+            height: 18px;
         }
         
         .btn-primary { background: var(--primary-color); color: white; }
@@ -550,9 +563,6 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
             document.getElementById('modalTitle').textContent = mode === 'add' ? 'Add New Subject' : 'Edit Subject';
             document.getElementById('formAction').value = mode === 'add' ? 'create' : 'update';
             document.getElementById('submitBtn').textContent = mode === 'add' ? 'Create' : 'Update';
-            document.getElementById('subjectModal').classList.add('active');
-            lucide.createIcons();
-        }
             document.getElementById('subjectModal').classList.add('active');
             lucide.createIcons();
         }
