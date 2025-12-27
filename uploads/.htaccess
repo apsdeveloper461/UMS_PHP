@@ -1,0 +1,12 @@
+# Deny direct access to uploaded files
+<FilesMatch "\.(php|phtml|php3|php4|php5|php7|phps|pht|phar|inc)$">
+    Order Deny,Allow
+    Deny from all
+</FilesMatch>
+
+# Disable script execution
+Options -ExecCGI
+AddHandler cgi-script .php .phtml .php3 .php4 .php5 .php7 .phps .pht .phar
+
+# Prevent directory listing
+Options -Indexes

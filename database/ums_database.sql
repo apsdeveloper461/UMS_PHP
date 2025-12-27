@@ -605,7 +605,7 @@ INSERT INTO books (isbn, book_code, title, author, publisher, publication_year, 
 ('978-0201633610', 'BK002', 'Design Patterns', 'Gang of Four', 'Addison-Wesley', 1994, 'Programming', 3, 3, 'A-13', 7),
 ('978-0596007126', 'BK003', 'Head First Design Patterns', 'Eric Freeman', 'OReilly', 2004, 'Programming', 4, 4, 'A-14', 7),
 ('978-0134685991', 'BK004', 'Effective Java', 'Joshua Bloch', 'Addison-Wesley', 2018, 'Programming', 3, 3, 'A-15', 7),
-('978-0132350884', 'BK005', 'Introduction to Algorithms', 'Thomas H. Cormen', 'MIT Press', 2009, 'Computer Science', 5, 5, 'B-01', 7),
+('978-0132350886', 'BK005', 'Introduction to Algorithms', 'Thomas H. Cormen', 'MIT Press', 2009, 'Computer Science', 5, 5, 'B-01', 7),
 ('978-0596517748', 'BK006', 'JavaScript: The Good Parts', 'Douglas Crockford', 'OReilly', 2008, 'Web Development', 4, 4, 'C-01', 7);
 
 -- =====================================================
