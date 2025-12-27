@@ -287,6 +287,14 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
             cursor: pointer;
             color: var(--text-secondary);
             transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .btn-icon svg {
+            width: 18px;
+            height: 18px;
         }
         
         .btn-icon:hover { background: var(--bg-secondary); color: var(--primary-color); }
@@ -330,6 +338,11 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
             font-weight: 500;
             cursor: pointer;
             border: none;
+        }
+        
+        .btn svg {
+            width: 18px;
+            height: 18px;
         }
         
         .btn-primary { background: var(--primary-color); color: white; }
@@ -545,10 +558,6 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
             }
             document.getElementById('modalTitle').textContent = mode === 'add' ? 'Add New Course' : 'Edit Course';
             document.getElementById('formAction').value = mode === 'add' ? 'create' : 'update';
-            document.getElementById('submitBtn').textContent = mode === 'add' ? 'Create Course' : 'Update Course';
-            document.getElementById('courseModal').classList.add('active');
-            lucide.createIcons();
-        }
             document.getElementById('submitBtn').textContent = mode === 'add' ? 'Create Course' : 'Update Course';
             document.getElementById('courseModal').classList.add('active');
             lucide.createIcons();

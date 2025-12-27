@@ -17,11 +17,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         switch ($action) {
             case 'update_profile':
-                $full_name = trim($_POST['full_name'] ?? '');
+                $first_name = trim($_POST['first_name'] ?? '');
+                $last_name = trim($_POST['last_name'] ?? '');
                 $email = trim($_POST['email'] ?? '');
+                $phone = trim($_POST['phone'] ?? '');
                 
-                if (empty($full_name) || empty($email)) {
-                    throw new Exception('Name and email are required');
+                if (empty($first_name) || empty($last_name) || empty($email)) {
+                    throw new Exception('First name, last name and email are required');
                 }
                 
                 // Check if email is taken by another user
@@ -31,10 +33,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new Exception('Email already in use by another account');
                 }
                 
-                $stmt = $pdo->prepare("UPDATE users SET full_name = ?, email = ? WHERE id = ?");
-                $stmt->execute([$full_name, $email, $_SESSION['user_id']]);
+                $stmt = $pdo->prepare("UPDATE users SET first_name = ?, last_name = ?, email = ?, phone = ? WHERE id = ?");
+                $stmt->execute([$first_name, $last_name, $email, $phone, $_SESSION['user_id']]);
                 
-                $_SESSION['full_name'] = $full_name;
+                $_SESSION['user_name'] = $first_name . ' ' . $last_name;
                 $_SESSION['email'] = $email;
                 
                 $message = 'Profile updated successfully';
@@ -339,18 +341,28 @@ $stats['subjects'] = $stmt->fetch()['total'];
                                 <input type="hidden" name="action" value="update_profile">
                                 
                                 <div class="form-group">
-                                    <label for="username">Username</label>
-                                    <input type="text" id="username" value="<?php echo htmlspecialchars($currentUser['username']); ?>" disabled>
+                                    <label for="user_id">User ID</label>
+                                    <input type="text" id="user_id" value="<?php echo htmlspecialchars($currentUser['user_id'] ?? ''); ?>" disabled>
                                 </div>
                                 
                                 <div class="form-group">
-                                    <label for="full_name">Full Name</label>
-                                    <input type="text" id="full_name" name="full_name" value="<?php echo htmlspecialchars($currentUser['full_name']); ?>" required>
+                                    <label for="first_name">First Name</label>
+                                    <input type="text" id="first_name" name="first_name" value="<?php echo htmlspecialchars($currentUser['first_name'] ?? ''); ?>" required>
+                                </div>
+                                
+                                <div class="form-group">
+                                    <label for="last_name">Last Name</label>
+                                    <input type="text" id="last_name" name="last_name" value="<?php echo htmlspecialchars($currentUser['last_name'] ?? ''); ?>" required>
                                 </div>
                                 
                                 <div class="form-group">
                                     <label for="email">Email Address</label>
-                                    <input type="email" id="email" name="email" value="<?php echo htmlspecialchars($currentUser['email']); ?>" required>
+                                    <input type="email" id="email" name="email" value="<?php echo htmlspecialchars($currentUser['email'] ?? ''); ?>" required>
+                                </div>
+                                
+                                <div class="form-group">
+                                    <label for="phone">Phone Number</label>
+                                    <input type="text" id="phone" name="phone" value="<?php echo htmlspecialchars($currentUser['phone'] ?? ''); ?>">
                                 </div>
                                 
                                 <button type="submit" class="btn btn-primary btn-block">
