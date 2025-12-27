@@ -19,9 +19,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                 $subject_code = trim($_POST['subject_code'] ?? '');
                 $subject_name = trim($_POST['subject_name'] ?? '');
                 $course_id = (int)($_POST['course_id'] ?? 0);
-                $credits = (int)($_POST['credits'] ?? 0);
-                $semester = (int)($_POST['semester'] ?? 0);
-                $description = trim($_POST['description'] ?? '');
+                $semester = (int)($_POST['semester'] ?? 1);
+                $credits = (int)($_POST['credits'] ?? 3);
+                $subject_type = trim($_POST['subject_type'] ?? 'theory');
                 
                 if (empty($subject_code) || empty($subject_name)) {
                     throw new Exception('Subject code and name are required');
@@ -33,8 +33,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                     throw new Exception('Subject code already exists');
                 }
                 
-                $stmt = $pdo->prepare("INSERT INTO subjects (subject_code, subject_name, course_id, credits, semester, description, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())");
-                $stmt->execute([$subject_code, $subject_name, $course_id ?: null, $credits, $semester, $description]);
+                $stmt = $pdo->prepare("INSERT INTO subjects (subject_code, subject_name, course_id, semester, credits, subject_type, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())");
+                $stmt->execute([$subject_code, $subject_name, $course_id ?: null, $semester, $credits, $subject_type]);
                 
                 echo json_encode(['success' => true, 'message' => 'Subject created successfully']);
                 break;
@@ -44,9 +44,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                 $subject_code = trim($_POST['subject_code'] ?? '');
                 $subject_name = trim($_POST['subject_name'] ?? '');
                 $course_id = (int)($_POST['course_id'] ?? 0);
-                $credits = (int)($_POST['credits'] ?? 0);
-                $semester = (int)($_POST['semester'] ?? 0);
-                $description = trim($_POST['description'] ?? '');
+                $semester = (int)($_POST['semester'] ?? 1);
+                $credits = (int)($_POST['credits'] ?? 3);
+                $subject_type = trim($_POST['subject_type'] ?? 'theory');
                 
                 if ($id <= 0) throw new Exception('Invalid subject ID');
                 
@@ -56,8 +56,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                     throw new Exception('Subject code already exists');
                 }
                 
-                $stmt = $pdo->prepare("UPDATE subjects SET subject_code = ?, subject_name = ?, course_id = ?, credits = ?, semester = ?, description = ? WHERE id = ?");
-                $stmt->execute([$subject_code, $subject_name, $course_id ?: null, $credits, $semester, $description, $id]);
+                $stmt = $pdo->prepare("UPDATE subjects SET subject_code = ?, subject_name = ?, course_id = ?, semester = ?, credits = ?, subject_type = ? WHERE id = ?");
+                $stmt->execute([$subject_code, $subject_name, $course_id ?: null, $semester, $credits, $subject_type, $id]);
                 
                 echo json_encode(['success' => true, 'message' => 'Subject updated successfully']);
                 break;
@@ -487,8 +487,8 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     
                     <div class="form-row">
                         <div class="form-group">
-                            <label for="semester">Semester</label>
-                            <select id="semester" name="semester">
+                            <label for="semester">Semester *</label>
+                            <select id="semester" name="semester" required>
                                 <option value="">Select</option>
                                 <?php for ($i = 1; $i <= 8; $i++): ?>
                                     <option value="<?php echo $i; ?>">Semester <?php echo $i; ?></option>
@@ -497,14 +497,18 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
                         </div>
                         
                         <div class="form-group">
-                            <label for="credits">Credits</label>
-                            <input type="number" id="credits" name="credits" min="0" max="10" value="3">
+                            <label for="credits">Credits *</label>
+                            <input type="number" id="credits" name="credits" min="1" max="10" value="3" required>
                         </div>
                     </div>
                     
                     <div class="form-group">
-                        <label for="description">Description</label>
-                        <textarea id="description" name="description" placeholder="Subject description..."></textarea>
+                        <label for="subject_type">Subject Type *</label>
+                        <select id="subject_type" name="subject_type" required>
+                            <option value="theory">Theory</option>
+                            <option value="practical">Practical</option>
+                            <option value="both">Both</option>
+                        </select>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -567,8 +571,8 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 document.getElementById('subject_name').value = s.subject_name;
                 document.getElementById('course_id').value = s.course_id || '';
                 document.getElementById('semester').value = s.semester || '';
-                document.getElementById('credits').value = s.credits;
-                document.getElementById('description').value = s.description || '';
+                document.getElementById('credits').value = s.credits || 3;
+                document.getElementById('subject_type').value = s.subject_type || 'theory';
                 openModal('edit');
             } else {
                 showToast(data.message, 'error');

@@ -19,7 +19,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                 $course_code = trim($_POST['course_code'] ?? '');
                 $course_name = trim($_POST['course_name'] ?? '');
                 $department_id = (int)($_POST['department_id'] ?? 0);
-                $credits = (int)($_POST['credits'] ?? 0);
+                $duration_years = (int)($_POST['duration_years'] ?? 4);
+                $total_semesters = (int)($_POST['total_semesters'] ?? 8);
                 $description = trim($_POST['description'] ?? '');
                 
                 if (empty($course_code) || empty($course_name)) {
@@ -33,8 +34,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                     throw new Exception('Course code already exists');
                 }
                 
-                $stmt = $pdo->prepare("INSERT INTO courses (course_code, course_name, department_id, credits, description, created_at) VALUES (?, ?, ?, ?, ?, NOW())");
-                $stmt->execute([$course_code, $course_name, $department_id ?: null, $credits, $description]);
+                $stmt = $pdo->prepare("INSERT INTO courses (course_code, course_name, department_id, duration_years, total_semesters, description, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())");
+                $stmt->execute([$course_code, $course_name, $department_id ?: null, $duration_years, $total_semesters, $description]);
                 
                 echo json_encode(['success' => true, 'message' => 'Course created successfully']);
                 break;
@@ -44,7 +45,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                 $course_code = trim($_POST['course_code'] ?? '');
                 $course_name = trim($_POST['course_name'] ?? '');
                 $department_id = (int)($_POST['department_id'] ?? 0);
-                $credits = (int)($_POST['credits'] ?? 0);
+                $duration_years = (int)($_POST['duration_years'] ?? 4);
+                $total_semesters = (int)($_POST['total_semesters'] ?? 8);
                 $description = trim($_POST['description'] ?? '');
                 
                 if ($id <= 0) throw new Exception('Invalid course ID');
@@ -56,8 +58,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                     throw new Exception('Course code already exists');
                 }
                 
-                $stmt = $pdo->prepare("UPDATE courses SET course_code = ?, course_name = ?, department_id = ?, credits = ?, description = ? WHERE id = ?");
-                $stmt->execute([$course_code, $course_name, $department_id ?: null, $credits, $description, $id]);
+                $stmt = $pdo->prepare("UPDATE courses SET course_code = ?, course_name = ?, department_id = ?, duration_years = ?, total_semesters = ?, description = ? WHERE id = ?");
+                $stmt->execute([$course_code, $course_name, $department_id ?: null, $duration_years, $total_semesters, $description, $id]);
                 
                 echo json_encode(['success' => true, 'message' => 'Course updated successfully']);
                 break;
@@ -488,8 +490,13 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     </div>
                     
                     <div class="form-group">
-                        <label for="credits">Credits</label>
-                        <input type="number" id="credits" name="credits" min="0" max="10" value="3">
+                        <label for="duration_years">Duration (Years) *</label>
+                        <input type="number" id="duration_years" name="duration_years" min="1" max="10" value="4" required>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="total_semesters">Total Semesters *</label>
+                        <input type="number" id="total_semesters" name="total_semesters" min="1" max="20" value="8" required>
                     </div>
                     
                     <div class="form-group">
@@ -557,7 +564,8 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 document.getElementById('course_code').value = c.course_code;
                 document.getElementById('course_name').value = c.course_name;
                 document.getElementById('department_id').value = c.department_id || '';
-                document.getElementById('credits').value = c.credits;
+                document.getElementById('duration_years').value = c.duration_years || 4;
+                document.getElementById('total_semesters').value = c.total_semesters || 8;
                 document.getElementById('description').value = c.description || '';
                 openModal('edit');
             } else {
