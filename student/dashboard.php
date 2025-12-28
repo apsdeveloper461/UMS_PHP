@@ -58,6 +58,18 @@ $stmt = $pdo->prepare("
 ");
 $stmt->execute([$studentDetails['course_id'] ?? 0]);
 $notesCount = $stmt->fetchColumn();
+
+// Get hostel room allocation
+$stmt = $pdo->prepare("
+    SELECT ra.*, hr.room_number, hb.building_name
+    FROM room_allocations ra
+    JOIN hostel_rooms hr ON ra.room_id = hr.id
+    JOIN hostel_buildings hb ON hr.building_id = hb.id
+    WHERE ra.student_id = ? AND ra.status = 'active'
+    LIMIT 1
+");
+$stmt->execute([$_SESSION['user_id']]);
+$hostelRoom = $stmt->fetch(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -156,6 +168,16 @@ $notesCount = $stmt->fetchColumn();
                             <div class="stat-change">For your course</div>
                         </div>
                     </div>
+                    <?php if ($hostelRoom): ?>
+                    <div class="stat-card">
+                        <div class="stat-icon" style="background: rgba(219, 39, 119, 0.1); color: #db2777;"><i data-lucide="home"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Hostel Room</div>
+                            <div class="stat-value"><?php echo htmlspecialchars($hostelRoom['room_number']); ?></div>
+                            <div class="stat-change"><?php echo htmlspecialchars($hostelRoom['building_name']); ?></div>
+                        </div>
+                    </div>
+                    <?php endif; ?>
                 </div>
                 
                

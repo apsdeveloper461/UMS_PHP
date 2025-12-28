@@ -178,7 +178,7 @@
 
 /* Right Panel - Form */
 .login-right {
-    width: 620px;
+    width: 720px;
     background: var(--bg-card);
     display: flex;
     align-items: center;
@@ -190,7 +190,7 @@
 
 .login-form-container {
     width: 100%;
-    max-width: 500px;
+    max-width: 600px;
 }
 
 .login-form-header {

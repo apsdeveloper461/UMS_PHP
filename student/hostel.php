@@ -20,6 +20,22 @@ $stmt = $pdo->prepare("
 $stmt->execute([$_SESSION['user_id']]);
 $studentDetails = $stmt->fetch(PDO::FETCH_ASSOC);
 
+// Check if student has an allocated room
+$stmt = $pdo->prepare("
+    SELECT ra.*, hr.room_number, hr.floor_number, hr.room_type, hr.capacity, hr.rent_per_month, hr.facilities,
+           hb.building_name, hb.building_code, hb.hostel_type,
+           u.first_name as warden_first, u.last_name as warden_last
+    FROM room_allocations ra
+    JOIN hostel_rooms hr ON ra.room_id = hr.id
+    JOIN hostel_buildings hb ON hr.building_id = hb.id
+    LEFT JOIN users u ON hb.warden_id = u.id
+    WHERE ra.student_id = ? AND ra.status = 'active'
+    ORDER BY ra.allocation_date DESC
+    LIMIT 1
+");
+$stmt->execute([$_SESSION['user_id']]);
+$myRoom = $stmt->fetch(PDO::FETCH_ASSOC);
+
 // Get hostel buildings
 $stmt = $pdo->query("
     SELECT hb.*, 
@@ -95,6 +111,12 @@ if ($selectedBuilding) {
         .empty-state { text-align: center; padding: 2rem; color: var(--text-secondary); }
         .info-box { background: var(--role-student-light); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
         .info-box p { margin: 0; font-size: 0.9rem; color: var(--role-student); }
+        .my-room-card { background: linear-gradient(135deg, var(--role-student) 0%, #047857 100%); border-radius: 12px; padding: 1.5rem; color: white; margin-bottom: 1.5rem; }
+        .my-room-card h3 { margin: 0 0 1rem; font-size: 1.1rem; display: flex; align-items: center; gap: 0.5rem; }
+        .my-room-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; }
+        .my-room-item { background: rgba(255,255,255,0.15); border-radius: 8px; padding: 0.75rem 1rem; }
+        .my-room-item label { display: block; font-size: 0.7rem; opacity: 0.8; text-transform: uppercase; margin-bottom: 0.25rem; }
+        .my-room-item span { font-weight: 600; font-size: 1rem; }
         @media (max-width: 992px) { .main-content { margin-left: 0; } }
     </style>
 </head>
@@ -111,10 +133,55 @@ if ($selectedBuilding) {
                     <p>View hostel buildings and available rooms</p>
                 </div>
                 
+                <?php if ($myRoom): ?>
+                <!-- My Allocated Room -->
+                <div class="my-room-card">
+                    <h3><i data-lucide="home"></i> My Room Allocation</h3>
+                    <div class="my-room-grid">
+                        <div class="my-room-item">
+                            <label>Building</label>
+                            <span><?php echo htmlspecialchars($myRoom['building_name']); ?></span>
+                        </div>
+                        <div class="my-room-item">
+                            <label>Room Number</label>
+                            <span><?php echo htmlspecialchars($myRoom['room_number']); ?></span>
+                        </div>
+                        <div class="my-room-item">
+                            <label>Floor</label>
+                            <span>Floor <?php echo $myRoom['floor_number']; ?></span>
+                        </div>
+                        <div class="my-room-item">
+                            <label>Room Type</label>
+                            <span><?php echo ucfirst($myRoom['room_type']); ?></span>
+                        </div>
+                        <div class="my-room-item">
+                            <label>Rent/Month</label>
+                            <span>₹<?php echo number_format($myRoom['rent_per_month'] ?? 0); ?></span>
+                        </div>
+                        <div class="my-room-item">
+                            <label>Allocated On</label>
+                            <span><?php echo date('M d, Y', strtotime($myRoom['allocation_date'])); ?></span>
+                        </div>
+                        <?php if ($myRoom['warden_first']): ?>
+                        <div class="my-room-item">
+                            <label>Warden</label>
+                            <span><?php echo htmlspecialchars($myRoom['warden_first'] . ' ' . $myRoom['warden_last']); ?></span>
+                        </div>
+                        <?php endif; ?>
+                        <?php if ($myRoom['facilities']): ?>
+                        <div class="my-room-item" style="grid-column: span 2;">
+                            <label>Facilities</label>
+                            <span><?php echo htmlspecialchars($myRoom['facilities']); ?></span>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <?php else: ?>
                 <div class="info-box">
                     <p><i data-lucide="info" style="width: 16px; height: 16px; display: inline; vertical-align: middle;"></i> 
                     To apply for hostel accommodation, please visit the hostel office with required documents.</p>
                 </div>
+                <?php endif; ?>
                 
                 <!-- Hostel Buildings -->
                 <div class="card">

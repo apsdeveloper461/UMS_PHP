@@ -134,10 +134,7 @@ if (isset($_GET['download']) && is_numeric($_GET['download'])) {
                                         <p><?php echo htmlspecialchars($note['description'] ?? 'No description provided'); ?></p>
                                         <div class="note-meta">
                                             <span class="badge badge-info"><?php echo htmlspecialchars($note['subject_name']); ?></span>
-                                            <span class="badge badge-secondary">
-                                                <i data-lucide="download" style="width: 12px; height: 12px; display: inline;"></i>
-                                                <?php echo $note['download_count']; ?> downloads
-                                            </span>
+                                         
                                         </div>
                                         <div class="note-footer">
                                             <span class="note-date">
@@ -146,8 +143,8 @@ if (isset($_GET['download']) && is_numeric($_GET['download'])) {
                                                     • By <?php echo htmlspecialchars($note['faculty_name']); ?>
                                                 <?php endif; ?>
                                             </span>
-                                            <a href="<?php echo htmlspecialchars($note['file_path']); ?>?download=<?php echo $note['id']; ?>" 
-                                               target="_blank" class="btn btn-primary">
+                                            <a href="../<?php echo htmlspecialchars($note['file_path']); ?>" 
+                                               download class="btn btn-primary" onclick="trackDownload(<?php echo $note['id']; ?>)">
                                                 <i data-lucide="download"></i> Download
                                             </a>
                                         </div>
@@ -163,6 +160,10 @@ if (isset($_GET['download']) && is_numeric($_GET['download'])) {
     
     <script>
         lucide.createIcons();
+        
+        function trackDownload(noteId) {
+            fetch('notes.php?download=' + noteId);
+        }
     </script>
 </body>
 </html>

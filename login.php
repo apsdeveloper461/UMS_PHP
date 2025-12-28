@@ -235,14 +235,14 @@
                         <span class="demo-account-role">Admin</span>
                         <span class="demo-account-cred">admin@ums.edu / admin123</span>
                     </div>
-                    <div class="demo-account">
+                    <!-- <div class="demo-account">
                         <span class="demo-account-role">Faculty</span>
                         <span class="demo-account-cred">faculty@ums.edu / password</span>
                     </div>
                     <div class="demo-account">
                         <span class="demo-account-role">Student</span>
                         <span class="demo-account-cred">student@ums.edu / password</span>
-                    </div>
+                    </div> -->
                 </div>
             </div>
         </div>

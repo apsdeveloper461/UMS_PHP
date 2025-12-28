@@ -14,16 +14,21 @@ $currentPage = 'students';
 $stmt = $pdo->prepare("SELECT * FROM hostel_buildings WHERE warden_id = ?");
 $stmt->execute([$_SESSION['user_id']]);
 $building = $stmt->fetch(PDO::FETCH_ASSOC);
+$buildingId = $building['id'] ?? 0;
 
-// For now, show all students - you can expand this with hostel_allocations table
-$stmt = $pdo->query("
-    SELECT sd.*, u.first_name, u.last_name, u.email, c.course_name
-    FROM student_details sd
-    JOIN users u ON sd.user_id = u.id
+// Get students allocated to this building
+$stmt = $pdo->prepare("
+    SELECT ra.*, sd.roll_number, u.first_name, u.last_name, u.email, c.course_name,
+           hr.room_number, hr.floor_number, hr.room_type
+    FROM room_allocations ra
+    JOIN users u ON ra.student_id = u.id
+    LEFT JOIN student_details sd ON ra.student_id = sd.user_id
     LEFT JOIN courses c ON sd.course_id = c.id
-    ORDER BY u.first_name, u.last_name
-    LIMIT 100
+    JOIN hostel_rooms hr ON ra.room_id = hr.id
+    WHERE hr.building_id = ? AND ra.status = 'active'
+    ORDER BY hr.room_number, u.first_name
 ");
+$stmt->execute([$buildingId]);
 $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 $search = $_GET['search'] ?? '';
@@ -32,7 +37,8 @@ if ($search) {
         $searchLower = strtolower($search);
         return str_contains(strtolower($s['first_name'] ?? ''), $searchLower) ||
                str_contains(strtolower($s['last_name'] ?? ''), $searchLower) ||
-               str_contains(strtolower($s['roll_number'] ?? ''), $searchLower);
+               str_contains(strtolower($s['roll_number'] ?? ''), $searchLower) ||
+               str_contains(strtolower($s['room_number'] ?? ''), $searchLower);
     });
 }
 ?>
@@ -81,21 +87,21 @@ if ($search) {
             
             <div class="content-wrapper">
                 <div class="page-header">
-                    <h1>Students</h1>
-                    <p>View students for hostel allocation</p>
+                    <h1>Hostel Students</h1>
+                    <p>Students allocated to <?php echo htmlspecialchars($building['building_name'] ?? 'your building'); ?></p>
                 </div>
                 
                 <div class="card">
                     <div class="card-header">
-                        <h3>All Students (<?php echo count($students); ?>)</h3>
+                        <h3>Allocated Students (<?php echo count($students); ?>)</h3>
                         <form method="GET" class="search-form">
-                            <input type="text" name="search" placeholder="Search by name or roll..." value="<?php echo htmlspecialchars($search); ?>">
+                            <input type="text" name="search" placeholder="Search by name, roll, room..." value="<?php echo htmlspecialchars($search); ?>">
                             <button type="submit" class="btn btn-primary"><i data-lucide="search"></i></button>
                         </form>
                     </div>
                     <div class="card-body">
                         <?php if (empty($students)): ?>
-                            <div class="empty-state"><p>No students found</p></div>
+                            <div class="empty-state"><p>No students allocated to this building yet</p></div>
                         <?php else: ?>
                             <div class="table-responsive">
                                 <table>
@@ -104,9 +110,10 @@ if ($search) {
                                             <th>#</th>
                                             <th>Name</th>
                                             <th>Roll Number</th>
-                                            <th>Email</th>
+                                            <th>Room</th>
+                                            <th>Floor</th>
                                             <th>Course</th>
-                                            <th>Semester</th>
+                                            <th>Allocated On</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -115,9 +122,10 @@ if ($search) {
                                             <td><?php echo $index + 1; ?></td>
                                             <td><strong><?php echo htmlspecialchars(($student['first_name'] ?? '') . ' ' . ($student['last_name'] ?? '')); ?></strong></td>
                                             <td><?php echo htmlspecialchars($student['roll_number'] ?? '-'); ?></td>
-                                            <td><?php echo htmlspecialchars($student['email'] ?? '-'); ?></td>
+                                            <td><span class="badge" style="background: var(--role-warden-light); color: var(--role-warden);"><?php echo htmlspecialchars($student['room_number']); ?></span></td>
+                                            <td>Floor <?php echo $student['floor_number']; ?></td>
                                             <td><?php echo htmlspecialchars($student['course_name'] ?? '-'); ?></td>
-                                            <td><?php echo $student['current_semester'] ?? '-'; ?></td>
+                                            <td><?php echo date('M d, Y', strtotime($student['allocation_date'])); ?></td>
                                         </tr>
                                         <?php endforeach; ?>
                                     </tbody>

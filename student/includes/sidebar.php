@@ -53,7 +53,7 @@ $sidebarUserName = $_SESSION['user_name'] ?? 'Student';
                 </span>
                 <span class="nav-item-text">My Subjects</span>
             </a>
-            <a href="attendance.php" class="nav-item <?php echo $currentPage === 'attendance' ? 'active' : ''; ?>">>
+            <a href="attendance.php" class="nav-item <?php echo $currentPage === 'attendance' ? 'active' : ''; ?>">
                 <span class="nav-item-icon">
                     <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <rect width="18" height="18" x="3" y="4" rx="2" ry="2"/>

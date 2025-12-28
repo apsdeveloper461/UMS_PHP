@@ -46,17 +46,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Please select both student and room.';
     } else {
         try {
-            // Update room occupancy
-            $stmt = $pdo->prepare("UPDATE hostel_rooms SET occupied = occupied + 1 WHERE id = ? AND building_id = ? AND occupied < capacity");
-            $stmt->execute([$roomId, $buildingId]);
-            
-            if ($stmt->rowCount() > 0) {
-                $message = 'Room allocated successfully!';
+            // Check if student already has an active allocation
+            $stmt = $pdo->prepare("SELECT id FROM room_allocations WHERE student_id = ? AND status = 'active'");
+            $stmt->execute([$studentId]);
+            if ($stmt->fetch()) {
+                $error = 'This student already has an active room allocation.';
             } else {
-                $error = 'Room is full or not available.';
+                $pdo->beginTransaction();
+                
+                // Update room occupancy
+                $stmt = $pdo->prepare("UPDATE hostel_rooms SET occupied = occupied + 1 WHERE id = ? AND building_id = ? AND occupied < capacity");
+                $stmt->execute([$roomId, $buildingId]);
+                
+                if ($stmt->rowCount() > 0) {
+                    // Insert room allocation record
+                    $stmt = $pdo->prepare("
+                        INSERT INTO room_allocations (room_id, student_id, allocated_by, allocation_date, academic_year, status)
+                        VALUES (?, ?, ?, CURDATE(), ?, 'active')
+                    ");
+                    $academicYear = date('Y');
+                    $stmt->execute([$roomId, $studentId, $_SESSION['user_id'], $academicYear]);
+                    
+                    $pdo->commit();
+                    $message = 'Room allocated successfully!';
+                } else {
+                    $pdo->rollBack();
+                    $error = 'Room is full or not available.';
+                }
             }
         } catch (PDOException $e) {
-            $error = 'Error allocating room.';
+            $pdo->rollBack();
+            $error = 'Error allocating room: ' . $e->getMessage();
         }
     }
 }
