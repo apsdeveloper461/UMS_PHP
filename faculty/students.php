@@ -38,11 +38,11 @@ if ($selectedSubject) {
     if ($subjectInfo) {
         // Get students enrolled in the course
         $stmt = $pdo->prepare("
-            SELECT sd.*, u.email
+            SELECT sd.*, u.email, u.first_name, u.last_name
             FROM student_details sd
             JOIN users u ON sd.user_id = u.id
             WHERE sd.course_id = ?
-            ORDER BY sd.first_name, sd.last_name
+            ORDER BY u.first_name, u.last_name
         ");
         $stmt->execute([$subjectInfo['course_id']]);
         $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -63,7 +63,7 @@ if ($selectedSubject) {
             
             // Get marks for this subject
             $stmt = $pdo->prepare("
-                SELECT exam_type, marks, max_marks
+                SELECT exam_type, obtained_marks as marks, max_marks
                 FROM marks
                 WHERE student_id = ? AND subject_id = ?
             ");

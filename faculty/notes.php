@@ -46,14 +46,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             
             $fileName = uniqid() . '_' . basename($_FILES['file']['name']);
             $filePath = $uploadDir . $fileName;
+            $dbPath = 'uploads/notes/' . $fileName; // Store relative URL path for download
             
             if (move_uploaded_file($_FILES['file']['tmp_name'], $filePath)) {
                 try {
+                    $fileType = pathinfo($_FILES['file']['name'], PATHINFO_EXTENSION);
+                    $fileSize = $_FILES['file']['size'];
+                    
                     $stmt = $pdo->prepare("
-                        INSERT INTO notes (faculty_id, subject_id, title, description, file_path, file_name)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        INSERT INTO notes (faculty_id, subject_id, title, description, file_path, file_name, file_type, file_size)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     ");
-                    $stmt->execute([$_SESSION['user_id'], $subjectId, $title, $description, $filePath, $_FILES['file']['name']]);
+                    $stmt->execute([$_SESSION['user_id'], $subjectId, $title, $description, $dbPath, $_FILES['file']['name'], $fileType, $fileSize]);
                     $message = 'Note uploaded successfully!';
                 } catch (PDOException $e) {
                     $error = 'Error uploading note: ' . $e->getMessage();
@@ -186,7 +190,7 @@ $notes = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                         <div class="note-meta" style="margin-top: 0.75rem;">
                                             <span><?php echo date('M d, Y', strtotime($note['created_at'])); ?></span>
                                             <div style="display: flex; gap: 0.5rem;">
-                                                <a href="<?php echo htmlspecialchars($note['file_path']); ?>" target="_blank" class="btn btn-primary btn-sm">
+                                                <a href="../<?php echo htmlspecialchars($note['file_path']); ?>" target="_blank" class="btn btn-primary btn-sm" download>
                                                     <i data-lucide="download"></i>
                                                 </a>
                                                 <form method="POST" style="display: inline;" onsubmit="return confirm('Delete this note?');">

@@ -57,7 +57,24 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
                         <path d="m9 16 2 2 4-4"/>
                     </svg>
                 </span>
-                <span class="nav-item-text">Attendance</span>
+                <span class="nav-item-text">Take Attendance</span>
+            </a>
+            <a href="view-attendance.php" class="nav-item <?php echo $currentPage === 'view-attendance' ? 'active' : ''; ?>">
+                <span class="nav-item-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M8 2v4"/>
+                        <path d="M16 2v4"/>
+                        <rect width="18" height="18" x="3" y="4" rx="2"/>
+                        <path d="M3 10h18"/>
+                        <path d="M8 14h.01"/>
+                        <path d="M12 14h.01"/>
+                        <path d="M16 14h.01"/>
+                        <path d="M8 18h.01"/>
+                        <path d="M12 18h.01"/>
+                        <path d="M16 18h.01"/>
+                    </svg>
+                </span>
+                <span class="nav-item-text">View Attendance</span>
             </a>
             <a href="marks.php" class="nav-item <?php echo $currentPage === 'marks' ? 'active' : ''; ?>">
                 <span class="nav-item-icon">
@@ -68,7 +85,20 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
                         <line x1="16" y1="17" x2="8" y2="17"/>
                     </svg>
                 </span>
-                <span class="nav-item-text">Marks</span>
+                <span class="nav-item-text">Add Marks</span>
+            </a>
+            <a href="view-marks.php" class="nav-item <?php echo $currentPage === 'view-marks' ? 'active' : ''; ?>">
+                <span class="nav-item-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                        <path d="M15 2H9a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1z"/>
+                        <path d="M12 11h4"/>
+                        <path d="M12 16h4"/>
+                        <path d="M8 11h.01"/>
+                        <path d="M8 16h.01"/>
+                    </svg>
+                </span>
+                <span class="nav-item-text">View Marks</span>
             </a>
             <a href="notes.php" class="nav-item <?php echo $currentPage === 'notes' ? 'active' : ''; ?>">
                 <span class="nav-item-icon">
