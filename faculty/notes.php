@@ -37,15 +37,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$subjectId || !$title) {
             $error = 'Please fill all required fields.';
         } elseif (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
-            $error = 'Please upload a valid file.';
+            $uploadErrors = [
+                UPLOAD_ERR_INI_SIZE => 'File exceeds upload_max_filesize',
+                UPLOAD_ERR_FORM_SIZE => 'File exceeds MAX_FILE_SIZE',
+                UPLOAD_ERR_PARTIAL => 'File was only partially uploaded',
+                UPLOAD_ERR_NO_FILE => 'No file was uploaded',
+                UPLOAD_ERR_NO_TMP_DIR => 'Missing temporary folder',
+                UPLOAD_ERR_CANT_WRITE => 'Failed to write file to disk',
+                UPLOAD_ERR_EXTENSION => 'File upload stopped by extension'
+            ];
+            $errorCode = $_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE;
+            $error = 'Upload error: ' . ($uploadErrors[$errorCode] ?? 'Unknown error');
         } else {
-            $uploadDir = '../uploads/notes/';
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0755, true);
+            // Use absolute path for file operations
+            $baseDir = dirname(__DIR__) . '/uploads/notes/';
+            if (!is_dir($baseDir)) {
+                mkdir($baseDir, 0775, true);
             }
             
-            $fileName = uniqid() . '_' . basename($_FILES['file']['name']);
-            $filePath = $uploadDir . $fileName;
+            $fileName = uniqid() . '_' . preg_replace('/[^a-zA-Z0-9._-]/', '', basename($_FILES['file']['name']));
+            $filePath = $baseDir . $fileName;
             $dbPath = 'uploads/notes/' . $fileName; // Store relative URL path for download
             
             if (move_uploaded_file($_FILES['file']['tmp_name'], $filePath)) {
@@ -63,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error = 'Error uploading note: ' . $e->getMessage();
                 }
             } else {
-                $error = 'Failed to upload file.';
+                $error = 'Failed to move uploaded file. Check directory permissions.';
             }
         }
     }
