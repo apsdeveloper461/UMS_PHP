@@ -105,7 +105,7 @@ $overallSummary = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .stat-box.green h4 { color: #16a34a; }
         .stat-box.red h4 { color: #dc2626; }
         .stat-box.orange h4 { color: #ea580c; }
-        .stat-box.cyan h4 { color: #0891b2; }
+        .stat-box.cyan h4 { color: var(--role-student); }
         .table-responsive { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: 0.875rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }

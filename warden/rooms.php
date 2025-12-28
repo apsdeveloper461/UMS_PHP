@@ -83,7 +83,7 @@ if ($filterStatus) {
         .filter-form select { padding: 0.5rem 1rem; border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.9rem; }
         .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; font-weight: 500; cursor: pointer; border: none; }
         .btn svg { width: 16px; height: 16px; }
-        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary { background: var(--role-warden); color: white; }
         .btn-sm { padding: 0.375rem 0.75rem; font-size: 0.8rem; }
         .table-responsive { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; }
@@ -93,13 +93,13 @@ if ($filterStatus) {
         .badge-success { background: #dcfce7; color: #166534; }
         .badge-warning { background: #fef3c7; color: #92400e; }
         .badge-danger { background: #fee2e2; color: #dc2626; }
-        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge-info { background: var(--role-warden-light); color: var(--role-warden); }
         .alert { padding: 1rem; border-radius: 8px; margin-bottom: 1rem; }
         .alert.success { background: #dcfce7; color: #166534; }
         .alert.error { background: #fee2e2; color: #dc2626; }
         .empty-state { text-align: center; padding: 2rem; color: var(--text-secondary); }
         .progress-bar { height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; width: 80px; }
-        .progress-fill { height: 100%; background: #0891b2; }
+        .progress-fill { height: 100%; background: var(--role-warden); }
         @media (max-width: 992px) { .main-content { margin-left: 0; } }
     </style>
 </head>

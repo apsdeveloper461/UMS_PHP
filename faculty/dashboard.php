@@ -154,7 +154,7 @@ $activities = $stmt->fetchAll(PDO::FETCH_ASSOC);
             height: 24px;
         }
         
-        .stat-icon.primary { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .stat-icon.primary { background: var(--role-faculty-light); color: var(--role-faculty); }
         .stat-icon.success { background: rgba(34, 197, 94, 0.1); color: #16a34a; }
         .stat-icon.warning { background: rgba(234, 179, 8, 0.1); color: #ca8a04; }
         .stat-icon.info { background: rgba(59, 130, 246, 0.1); color: #2563eb; }
@@ -236,8 +236,8 @@ $activities = $stmt->fetchAll(PDO::FETCH_ASSOC);
             width: 40px;
             height: 40px;
             border-radius: 8px;
-            background: rgba(6, 182, 212, 0.1);
-            color: #0891b2;
+            background: var(--role-faculty-light);
+            color: var(--role-faculty);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -266,8 +266,8 @@ $activities = $stmt->fetchAll(PDO::FETCH_ASSOC);
             border-radius: 20px;
             font-size: 0.75rem;
             font-weight: 500;
-            background: rgba(6, 182, 212, 0.1);
-            color: #0891b2;
+            background: var(--role-faculty-light);
+            color: var(--role-faculty);
             text-decoration: none;
         }
         
@@ -292,7 +292,7 @@ $activities = $stmt->fetchAll(PDO::FETCH_ASSOC);
             width: 8px;
             height: 8px;
             border-radius: 50%;
-            background: #0891b2;
+            background: var(--role-faculty);
             margin-top: 6px;
             flex-shrink: 0;
         }
@@ -344,8 +344,8 @@ $activities = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         
         .quick-action:hover {
-            background: rgba(6, 182, 212, 0.1);
-            color: #0891b2;
+            background: var(--role-faculty-light);
+            color: var(--role-faculty);
         }
         
         .quick-action svg {

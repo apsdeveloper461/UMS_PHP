@@ -207,7 +207,7 @@ if ($selectedSubject) {
         }
         
         .btn-primary {
-            background: #0891b2;
+            background: var(--role-faculty);
             color: white;
         }
         
@@ -266,7 +266,7 @@ if ($selectedSubject) {
             width: 40px;
             height: 40px;
             border-radius: 50%;
-            background: #0891b2;
+            background: var(--role-faculty);
             color: white;
             display: flex;
             align-items: center;
@@ -298,7 +298,7 @@ if ($selectedSubject) {
         .attendance-option input[type="radio"] {
             width: 1.25rem;
             height: 1.25rem;
-            accent-color: #0891b2;
+            accent-color: var(--role-faculty);
         }
         
         .empty-state {

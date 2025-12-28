@@ -59,7 +59,7 @@ $recentIssues = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .stat-card { background: white; border-radius: 12px; padding: 1.5rem; box-shadow: var(--shadow-sm); display: flex; align-items: flex-start; gap: 1rem; }
         .stat-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .stat-icon svg { width: 24px; height: 24px; }
-        .stat-icon.primary { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .stat-icon.primary { background: var(--role-librarian-light); color: var(--role-librarian); }
         .stat-icon.success { background: rgba(34, 197, 94, 0.1); color: #16a34a; }
         .stat-icon.warning { background: rgba(234, 179, 8, 0.1); color: #ca8a04; }
         .stat-icon.danger { background: rgba(239, 68, 68, 0.1); color: #dc2626; }
@@ -80,7 +80,7 @@ $recentIssues = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .badge-success { background: #dcfce7; color: #166534; }
         .badge-warning { background: #fef3c7; color: #92400e; }
         .badge-danger { background: #fee2e2; color: #dc2626; }
-        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge-info { background: var(--role-librarian-light); color: var(--role-librarian); }
         .empty-state { text-align: center; padding: 2rem; color: var(--text-secondary); }
         @media (max-width: 992px) { .main-content { margin-left: 0; } }
     </style>

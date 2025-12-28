@@ -78,13 +78,13 @@ if ($selectedBuilding) {
         .building-card p { margin: 0 0 0.25rem; font-size: 0.85rem; color: var(--text-secondary); }
         .building-stats { display: flex; gap: 1rem; margin-top: 0.75rem; }
         .building-stat { text-align: center; }
-        .building-stat span { display: block; font-size: 1.25rem; font-weight: 700; color: #0891b2; }
+        .building-stat span { display: block; font-size: 1.25rem; font-weight: 700; color: var(--role-student); }
         .building-stat small { font-size: 0.7rem; color: var(--text-secondary); }
         .badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
         .badge-boys { background: rgba(59, 130, 246, 0.1); color: #2563eb; }
         .badge-girls { background: rgba(236, 72, 153, 0.1); color: #db2777; }
         .badge-success { background: #dcfce7; color: #166534; }
-        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge-info { background: var(--role-student-light); color: var(--role-student); }
         .form-group { margin-bottom: 1rem; }
         .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
         .form-group select { width: 100%; max-width: 300px; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
@@ -93,8 +93,8 @@ if ($selectedBuilding) {
         th, td { padding: 0.875rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }
         th { background: var(--bg-secondary); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; color: var(--text-secondary); }
         .empty-state { text-align: center; padding: 2rem; color: var(--text-secondary); }
-        .info-box { background: rgba(6, 182, 212, 0.1); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
-        .info-box p { margin: 0; font-size: 0.9rem; color: #0891b2; }
+        .info-box { background: var(--role-student-light); border-radius: 8px; padding: 1rem; margin-bottom: 1rem; }
+        .info-box p { margin: 0; font-size: 0.9rem; color: var(--role-student); }
         @media (max-width: 992px) { .main-content { margin-left: 0; } }
     </style>
 </head>

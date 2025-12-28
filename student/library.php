@@ -75,7 +75,7 @@ $overdueBooks = array_filter($issuedBooks, fn($b) => $b['status'] === 'overdue' 
         .stat-card { background: white; border-radius: 12px; padding: 1.25rem; box-shadow: var(--shadow-sm); text-align: center; }
         .stat-card h3 { margin: 0; font-size: 1.75rem; font-weight: 700; }
         .stat-card p { margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--text-secondary); }
-        .stat-card.cyan h3 { color: #0891b2; }
+        .stat-card.cyan h3 { color: var(--role-student); }
         .stat-card.red h3 { color: #dc2626; }
         .stat-card.green h3 { color: #16a34a; }
         .card { background: white; border-radius: 12px; box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 1.5rem; }
@@ -87,7 +87,7 @@ $overdueBooks = array_filter($issuedBooks, fn($b) => $b['status'] === 'overdue' 
         .search-form input { width: 200px; }
         .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; font-weight: 500; cursor: pointer; border: none; }
         .btn svg { width: 16px; height: 16px; }
-        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary { background: var(--role-student); color: white; }
         .table-responsive { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: 0.875rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }
@@ -96,7 +96,7 @@ $overdueBooks = array_filter($issuedBooks, fn($b) => $b['status'] === 'overdue' 
         .badge-success { background: #dcfce7; color: #166534; }
         .badge-danger { background: #fee2e2; color: #dc2626; }
         .badge-warning { background: #fef3c7; color: #92400e; }
-        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge-info { background: var(--role-student-light); color: var(--role-student); }
         .books-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
         .book-card { background: var(--bg-secondary); border-radius: 8px; padding: 1.25rem; }
         .book-card h4 { margin: 0 0 0.5rem; font-size: 1rem; }

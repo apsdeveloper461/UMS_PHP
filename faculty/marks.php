@@ -123,7 +123,7 @@ if ($selectedSubject) {
         .form-group select, .form-group input { width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
         .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; border-radius: 8px; font-size: 0.95rem; font-weight: 500; cursor: pointer; border: none; }
         .btn svg { width: 18px; height: 18px; }
-        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary { background: var(--role-faculty); color: white; }
         .btn-primary:hover { background: #0e7490; }
         .alert { padding: 1rem 1.25rem; border-radius: 8px; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 0.75rem; }
         .alert.success { background: #dcfce7; color: #166534; }

@@ -84,7 +84,7 @@ $notesCount = $stmt->fetchColumn();
         .stat-card { background: white; border-radius: 12px; padding: 1.5rem; box-shadow: var(--shadow-sm); display: flex; align-items: flex-start; gap: 1rem; }
         .stat-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .stat-icon svg { width: 24px; height: 24px; }
-        .stat-icon.primary { background: rgba(5, 150, 105, 0.1); color: #059669; }
+        .stat-icon.primary { background: var(--role-student-light); color: var(--role-student); }
         .stat-icon.success { background: rgba(16, 185, 129, 0.1); color: #10b981; }
         .stat-icon.warning { background: rgba(234, 179, 8, 0.1); color: #ca8a04; }
         .stat-icon.info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }

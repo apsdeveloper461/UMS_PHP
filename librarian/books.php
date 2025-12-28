@@ -109,7 +109,7 @@ $categories = $stmt->fetchAll(PDO::FETCH_COLUMN);
         .filter-form input { width: 200px; }
         .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; font-weight: 500; cursor: pointer; border: none; text-decoration: none; }
         .btn svg { width: 16px; height: 16px; }
-        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary { background: var(--role-librarian); color: white; }
         .btn-danger { background: #dc2626; color: white; }
         .btn-sm { padding: 0.375rem 0.75rem; font-size: 0.8rem; }
         .table-responsive { overflow-x: auto; }
@@ -119,7 +119,7 @@ $categories = $stmt->fetchAll(PDO::FETCH_COLUMN);
         .badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
         .badge-success { background: #dcfce7; color: #166534; }
         .badge-danger { background: #fee2e2; color: #dc2626; }
-        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge-info { background: var(--role-librarian-light); color: var(--role-librarian); }
         .alert { padding: 1rem; border-radius: 8px; margin-bottom: 1rem; }
         .alert.success { background: #dcfce7; color: #166534; }
         .alert.error { background: #fee2e2; color: #dc2626; }

@@ -1,7 +1,7 @@
 <?php
 /**
  * UMS - Warden Sidebar Component
- * Common sidebar for all warden pages
+ * Uses CSS variables from variables.css (--role-warden)
  */
 
 if (!isset($currentPage)) {
@@ -9,7 +9,6 @@ if (!isset($currentPage)) {
 }
 
 $sidebarUserName = $_SESSION['user_name'] ?? 'Warden';
-$sidebarUserEmail = $_SESSION['email'] ?? 'warden@ums.edu';
 ?>
 <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
@@ -101,11 +100,9 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'warden@ums.edu';
     </div>
 </aside>
 
-<!-- Sidebar Overlay for Mobile -->
 <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
 
 <style>
-/* Sidebar Styles */
 .sidebar {
     position: fixed;
     top: 0;
@@ -134,7 +131,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'warden@ums.edu';
 .sidebar-logo-icon {
     width: 42px;
     height: 42px;
-    background: linear-gradient(135deg, #ec4899 0%, #db2777 100%);
+    background: var(--role-warden);
     border-radius: 10px;
     display: flex;
     align-items: center;
@@ -151,7 +148,8 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'warden@ums.edu';
 
 .sidebar-logo-text span {
     font-size: 0.75rem;
-    color: var(--text-secondary);
+    color: var(--role-warden);
+    font-weight: 500;
 }
 
 .sidebar-nav {
@@ -186,13 +184,14 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'warden@ums.edu';
 }
 
 .nav-item:hover {
-    background: rgba(219, 39, 119, 0.1);
-    color: #db2777;
+    background: var(--role-warden-light);
+    color: var(--role-warden);
 }
 
 .nav-item.active {
-    background: rgba(219, 39, 119, 0.1);
-    color: #db2777;
+    background: var(--role-warden-light);
+    color: var(--role-warden);
+    font-weight: 500;
 }
 
 .nav-item-icon {
@@ -228,7 +227,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'warden@ums.edu';
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    background: #db2777;
+    background: var(--role-warden);
     color: white;
     display: flex;
     align-items: center;
@@ -252,7 +251,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'warden@ums.edu';
 
 .sidebar-user-role {
     font-size: 0.75rem;
-    color: var(--text-secondary);
+    color: var(--role-warden);
 }
 
 .sidebar-overlay {
@@ -266,19 +265,10 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'warden@ums.edu';
     z-index: 99;
 }
 
-/* Mobile Sidebar */
 @media (max-width: 992px) {
-    .sidebar {
-        transform: translateX(-100%);
-    }
-    
-    .sidebar.open {
-        transform: translateX(0);
-    }
-    
-    .sidebar-overlay.show {
-        display: block;
-    }
+    .sidebar { transform: translateX(-100%); }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-overlay.show { display: block; }
 }
 </style>
 

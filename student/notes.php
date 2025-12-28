@@ -79,14 +79,14 @@ if (isset($_GET['download']) && is_numeric($_GET['download'])) {
         .note-card p { margin: 0 0 0.75rem; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5; }
         .note-meta { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
         .badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
-        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge-info { background: var(--role-student-light); color: var(--role-student); }
         .badge-secondary { background: #e5e7eb; color: #4b5563; }
         .note-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 0.75rem; border-top: 1px solid var(--border-color); }
         .note-date { font-size: 0.75rem; color: var(--text-secondary); }
         .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; font-weight: 500; cursor: pointer; border: none; text-decoration: none; }
         .btn svg { width: 16px; height: 16px; }
-        .btn-primary { background: #0891b2; color: white; }
-        .btn-primary:hover { background: #0e7490; }
+        .btn-primary { background: var(--role-student); color: white; }
+        .btn-primary:hover { background: #047857; }
         .empty-state { text-align: center; padding: 3rem; color: var(--text-secondary); }
         @media (max-width: 992px) { .main-content { margin-left: 0; } }
     </style>

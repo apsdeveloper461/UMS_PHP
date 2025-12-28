@@ -102,7 +102,7 @@ try {
         
         .stat-icon.blue { background: linear-gradient(135deg, #3b82f6, #2563eb); }
         .stat-icon.green { background: linear-gradient(135deg, #22c55e, #16a34a); }
-        .stat-icon.purple { background: linear-gradient(135deg, #a855f7, #9333ea); }
+        .stat-icon.purple { background: var(--role-admin); }
         .stat-icon.orange { background: linear-gradient(135deg, #f97316, #ea580c); }
         .stat-icon.red { background: linear-gradient(135deg, #ef4444, #dc2626); }
         .stat-icon.teal { background: linear-gradient(135deg, #14b8a6, #0d9488); }
@@ -153,12 +153,12 @@ try {
         .card-header h2 i {
             width: 20px;
             height: 20px;
-            color: var(--primary-color);
+            color: var(--role-admin);
         }
         
         .card-header a {
             font-size: 0.9rem;
-            color: var(--primary-color);
+            color: var(--role-admin);
             text-decoration: none;
         }
         
@@ -192,7 +192,7 @@ try {
             width: 40px;
             height: 40px;
             border-radius: 50%;
-            background: var(--primary-color);
+            background: var(--role-admin);
             color: white;
             display: flex;
             align-items: center;
@@ -318,7 +318,7 @@ try {
         }
         
         .quick-action:hover {
-            background: var(--primary-color);
+            background: var(--role-admin);
             color: white;
             transform: translateY(-2px);
         }

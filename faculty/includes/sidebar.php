@@ -142,7 +142,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
 .sidebar-logo-icon {
     width: 42px;
     height: 42px;
-    background: linear-gradient(135deg, #06b6d4, #0891b2);
+    background: var(--role-faculty);
     border-radius: 10px;
     display: flex;
     align-items: center;
@@ -159,7 +159,8 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
 
 .sidebar-logo-text span {
     font-size: 0.75rem;
-    color: var(--text-secondary);
+    color: var(--role-faculty);
+    font-weight: 500;
 }
 
 .sidebar-nav {
@@ -194,13 +195,14 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
 }
 
 .nav-item:hover {
-    background: rgba(8, 145, 178, 0.1);
-    color: #0891b2;
+    background: var(--role-faculty-light);
+    color: var(--role-faculty);
 }
 
 .nav-item.active {
-    background: rgba(8, 145, 178, 0.1);
-    color: #0891b2;
+    background: var(--role-faculty-light);
+    color: var(--role-faculty);
+    font-weight: 500;
 }
 
 .nav-item-icon {
@@ -231,7 +233,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    background: #0891b2;
+    background: var(--role-faculty);
     color: white;
     display: flex;
     align-items: center;
@@ -252,7 +254,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
 
 .sidebar-user-role {
     font-size: 0.75rem;
-    color: var(--text-secondary);
+    color: var(--role-faculty);
 }
 
 .sidebar-overlay {

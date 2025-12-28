@@ -88,7 +88,7 @@ $overallMarks = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .badge-success { background: #dcfce7; color: #166534; }
         .badge-danger { background: #fee2e2; color: #dc2626; }
         .badge-warning { background: #fef3c7; color: #92400e; }
-        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge-info { background: var(--role-student-light); color: var(--role-student); }
         .marks-grid { display: grid; gap: 0.75rem; }
         .marks-item { display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: var(--bg-secondary); border-radius: 8px; }
         .marks-info h4 { margin: 0 0 0.25rem; font-size: 0.95rem; }

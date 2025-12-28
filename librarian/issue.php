@@ -109,7 +109,7 @@ $recentIssues = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .form-group select, .form-group input { width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
         .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; border-radius: 8px; font-size: 0.95rem; font-weight: 500; cursor: pointer; border: none; }
         .btn svg { width: 18px; height: 18px; }
-        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary { background: var(--role-librarian); color: white; }
         .alert { padding: 1rem; border-radius: 8px; margin-bottom: 1rem; }
         .alert.success { background: #dcfce7; color: #166534; }
         .alert.error { background: #fee2e2; color: #dc2626; }
@@ -118,7 +118,7 @@ $recentIssues = $stmt->fetchAll(PDO::FETCH_ASSOC);
         th, td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }
         th { background: var(--bg-secondary); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; color: var(--text-secondary); }
         .badge { padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
-        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge-info { background: var(--role-librarian-light); color: var(--role-librarian); }
         .empty-state { text-align: center; padding: 2rem; color: var(--text-secondary); }
         @media (max-width: 992px) { .main-content { margin-left: 0; } }
     </style>

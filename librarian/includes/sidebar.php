@@ -1,6 +1,7 @@
 <?php
 /**
  * UMS - Librarian Sidebar Component
+ * Uses CSS variables from variables.css (--role-librarian)
  */
 
 if (!isset($currentPage)) {
@@ -8,7 +9,6 @@ if (!isset($currentPage)) {
 }
 
 $sidebarUserName = $_SESSION['user_name'] ?? 'Librarian';
-$sidebarUserEmail = $_SESSION['email'] ?? 'librarian@ums.edu';
 ?>
 <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
@@ -97,11 +97,9 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'librarian@ums.edu';
     </div>
 </aside>
 
-<!-- Sidebar Overlay for Mobile -->
 <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
 
 <style>
-/* Sidebar Styles */
 .sidebar {
     position: fixed;
     top: 0;
@@ -130,7 +128,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'librarian@ums.edu';
 .sidebar-logo-icon {
     width: 42px;
     height: 42px;
-    background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+    background: var(--role-librarian);
     border-radius: 10px;
     display: flex;
     align-items: center;
@@ -147,7 +145,8 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'librarian@ums.edu';
 
 .sidebar-logo-text span {
     font-size: 0.75rem;
-    color: var(--text-secondary);
+    color: var(--role-librarian);
+    font-weight: 500;
 }
 
 .sidebar-nav {
@@ -182,13 +181,14 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'librarian@ums.edu';
 }
 
 .nav-item:hover {
-    background: rgba(234, 88, 12, 0.1);
-    color: #ea580c;
+    background: var(--role-librarian-light);
+    color: var(--role-librarian);
 }
 
 .nav-item.active {
-    background: rgba(234, 88, 12, 0.1);
-    color: #ea580c;
+    background: var(--role-librarian-light);
+    color: var(--role-librarian);
+    font-weight: 500;
 }
 
 .nav-item-icon {
@@ -224,7 +224,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'librarian@ums.edu';
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    background: #ea580c;
+    background: var(--role-librarian);
     color: white;
     display: flex;
     align-items: center;
@@ -248,7 +248,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'librarian@ums.edu';
 
 .sidebar-user-role {
     font-size: 0.75rem;
-    color: var(--text-secondary);
+    color: var(--role-librarian);
 }
 
 .sidebar-overlay {
@@ -262,19 +262,10 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'librarian@ums.edu';
     z-index: 99;
 }
 
-/* Mobile Sidebar */
 @media (max-width: 992px) {
-    .sidebar {
-        transform: translateX(-100%);
-    }
-    
-    .sidebar.open {
-        transform: translateX(0);
-    }
-    
-    .sidebar-overlay.show {
-        display: block;
-    }
+    .sidebar { transform: translateX(-100%); }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-overlay.show { display: block; }
 }
 </style>
 

@@ -117,7 +117,7 @@ $notes = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .form-group textarea { resize: vertical; min-height: 80px; }
         .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; border-radius: 8px; font-size: 0.95rem; font-weight: 500; cursor: pointer; border: none; }
         .btn svg { width: 18px; height: 18px; }
-        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary { background: var(--role-faculty); color: white; }
         .btn-primary:hover { background: #0e7490; }
         .btn-danger { background: #dc2626; color: white; }
         .btn-sm { padding: 0.5rem 1rem; font-size: 0.85rem; }
@@ -129,7 +129,7 @@ $notes = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .note-card h4 { margin: 0 0 0.5rem; font-size: 1rem; }
         .note-card p { margin: 0 0 0.75rem; font-size: 0.85rem; color: var(--text-secondary); }
         .note-meta { display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: var(--text-secondary); }
-        .badge { padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge { padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; background: var(--role-faculty-light); color: var(--role-faculty); }
         .empty-state { text-align: center; padding: 3rem; color: var(--text-secondary); }
         .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1000; }
         .modal-overlay.active { display: flex; }

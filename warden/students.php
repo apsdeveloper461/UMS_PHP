@@ -63,7 +63,7 @@ if ($search) {
         .search-form input { padding: 0.5rem 1rem; border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.9rem; width: 200px; }
         .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; font-weight: 500; cursor: pointer; border: none; }
         .btn svg { width: 16px; height: 16px; }
-        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary { background: var(--role-warden); color: white; }
         .table-responsive { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: 0.875rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }

@@ -89,7 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         .form-group select, .form-group input { width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
         .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; border-radius: 8px; font-size: 0.95rem; font-weight: 500; cursor: pointer; border: none; }
         .btn svg { width: 18px; height: 18px; }
-        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary { background: var(--role-warden); color: white; }
         .alert { padding: 1rem; border-radius: 8px; margin-bottom: 1rem; }
         .alert.success { background: #dcfce7; color: #166534; }
         .alert.error { background: #fee2e2; color: #dc2626; }

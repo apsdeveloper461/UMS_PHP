@@ -1,17 +1,14 @@
 <?php
 /**
  * UMS - Student Sidebar Component
- * Common sidebar for all student pages
+ * Uses CSS variables from variables.css (--role-student)
  */
 
-// Get current page - use $currentPage if set by parent, otherwise detect from filename
 if (!isset($currentPage)) {
     $currentPage = str_replace('.php', '', basename($_SERVER['PHP_SELF']));
 }
 
-// Get current user info from session
 $sidebarUserName = $_SESSION['user_name'] ?? 'Student';
-$sidebarUserEmail = $_SESSION['email'] ?? 'student@ums.edu';
 ?>
 <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
@@ -119,11 +116,9 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'student@ums.edu';
     </div>
 </aside>
 
-<!-- Sidebar Overlay for Mobile -->
 <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
 
 <style>
-/* Sidebar Styles */
 .sidebar {
     position: fixed;
     top: 0;
@@ -152,7 +147,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'student@ums.edu';
 .sidebar-logo-icon {
     width: 42px;
     height: 42px;
-    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    background: var(--role-student);
     border-radius: 10px;
     display: flex;
     align-items: center;
@@ -169,7 +164,8 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'student@ums.edu';
 
 .sidebar-logo-text span {
     font-size: 0.75rem;
-    color: var(--text-secondary);
+    color: var(--role-student);
+    font-weight: 500;
 }
 
 .sidebar-nav {
@@ -204,13 +200,14 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'student@ums.edu';
 }
 
 .nav-item:hover {
-    background: rgba(5, 150, 105, 0.1);
-    color: #059669;
+    background: var(--role-student-light);
+    color: var(--role-student);
 }
 
 .nav-item.active {
-    background: rgba(5, 150, 105, 0.1);
-    color: #059669;
+    background: var(--role-student-light);
+    color: var(--role-student);
+    font-weight: 500;
 }
 
 .nav-item-icon {
@@ -246,7 +243,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'student@ums.edu';
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    background: #059669;
+    background: var(--role-student);
     color: white;
     display: flex;
     align-items: center;
@@ -270,7 +267,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'student@ums.edu';
 
 .sidebar-user-role {
     font-size: 0.75rem;
-    color: var(--text-secondary);
+    color: var(--role-student);
 }
 
 .sidebar-overlay {
@@ -284,19 +281,10 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'student@ums.edu';
     z-index: 99;
 }
 
-/* Mobile Sidebar */
 @media (max-width: 992px) {
-    .sidebar {
-        transform: translateX(-100%);
-    }
-    
-    .sidebar.open {
-        transform: translateX(0);
-    }
-    
-    .sidebar-overlay.show {
-        display: block;
-    }
+    .sidebar { transform: translateX(-100%); }
+    .sidebar.open { transform: translateX(0); }
+    .sidebar-overlay.show { display: block; }
 }
 </style>
 

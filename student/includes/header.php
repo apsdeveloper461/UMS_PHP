@@ -98,7 +98,7 @@ $headerUserEmail = $_SESSION['email'] ?? 'student@ums.edu';
 .header-user-avatar {
     width: 36px;
     height: 36px;
-    background: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
+    background: var(--role-student);
     border-radius: 8px;
     display: flex;
     align-items: center;
@@ -121,7 +121,7 @@ $headerUserEmail = $_SESSION['email'] ?? 'student@ums.edu';
 
 .header-user-role {
     font-size: 0.7rem;
-    color: var(--text-secondary);
+    color: var(--role-student);
 }
 
 .header-logout {

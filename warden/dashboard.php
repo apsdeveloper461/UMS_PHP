@@ -69,7 +69,7 @@ $recentAllocations = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .stat-card { background: white; border-radius: 12px; padding: 1.5rem; box-shadow: var(--shadow-sm); display: flex; align-items: flex-start; gap: 1rem; }
         .stat-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
         .stat-icon svg { width: 24px; height: 24px; }
-        .stat-icon.primary { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .stat-icon.primary { background: var(--role-warden-light); color: var(--role-warden); }
         .stat-icon.success { background: rgba(34, 197, 94, 0.1); color: #16a34a; }
         .stat-icon.warning { background: rgba(234, 179, 8, 0.1); color: #ca8a04; }
         .stat-icon.info { background: rgba(59, 130, 246, 0.1); color: #2563eb; }

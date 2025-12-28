@@ -42,7 +42,7 @@ $headerUserName = $_SESSION['user_name'] ?? 'Warden';
 .header-right { display: flex; align-items: center; gap: 1rem; }
 .header-user { display: flex; align-items: center; gap: 0.75rem; text-decoration: none; color: inherit; padding: 0.5rem; border-radius: 8px; transition: background 0.2s ease; }
 .header-user:hover { background: var(--bg-secondary); }
-.header-user-avatar { width: 36px; height: 36px; background: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%); border-radius: 8px; display: flex; align-items: center; justify-content: center; color: white; font-weight: 600; font-size: 0.9rem; }
+.header-user-avatar { width: 36px; height: 36px; background: var(--role-warden); border-radius: 8px; display: flex; align-items: center; justify-content: center; color: white; font-weight: 600; font-size: 0.9rem; }
 .header-user-info { display: flex; flex-direction: column; }
 .header-user-name { font-size: 0.85rem; font-weight: 600; color: var(--text-primary); }
 .header-user-role { font-size: 0.7rem; color: var(--text-secondary); }

@@ -102,7 +102,7 @@ if ($selectedSubject) {
         .form-group select { width: 100%; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
         .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.5rem; border-radius: 8px; font-size: 0.95rem; font-weight: 500; cursor: pointer; border: none; }
         .btn svg { width: 18px; height: 18px; }
-        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary { background: var(--role-faculty); color: white; }
         .btn-primary:hover { background: #0e7490; }
         .table-responsive { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; }
@@ -114,7 +114,7 @@ if ($selectedSubject) {
         .badge-success { background: #dcfce7; color: #166534; }
         .badge-warning { background: #fef3c7; color: #92400e; }
         .badge-danger { background: #fee2e2; color: #dc2626; }
-        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge-info { background: var(--role-faculty-light); color: var(--role-faculty); }
         .stats-mini { display: flex; gap: 0.5rem; flex-wrap: wrap; }
         .stats-mini span { font-size: 0.75rem; }
         @media (max-width: 992px) { .main-content { margin-left: 0; } .form-row { flex-direction: column; } }
