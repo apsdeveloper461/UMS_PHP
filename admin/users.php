@@ -678,7 +678,7 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         
         .btn-primary:hover {
-            background: var(--primary-dark);
+            background: var(--role-admin);
         }
         
         .btn-secondary {

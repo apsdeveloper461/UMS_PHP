@@ -346,7 +346,7 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         
         .btn-primary { background: var(--role-admin); color: white; }
-        .btn-primary:hover { background: var(--primary-dark); }
+        .btn-primary:hover { background: var(--role-admin) !important; }
         .btn-secondary { background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); }
         .btn-danger { background: #dc2626; color: white; }
         

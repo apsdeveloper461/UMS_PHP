@@ -241,7 +241,7 @@ $stats['subjects'] = $stmt->fetch()['total'];
         }
         
         .btn-primary:hover {
-            background: var(--primary-dark);
+            background: var(--role-admin) !important;
         }
         
         .btn-block {

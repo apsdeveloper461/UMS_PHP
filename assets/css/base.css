@@ -32,9 +32,6 @@ a {
     transition: color 0.2s;
 }
 
-a:hover {
-    color: var(--primary-dark);
-}
 
 /* Images */
 img, svg {
