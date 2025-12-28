@@ -12,7 +12,7 @@ $currentPage = 'dashboard';
 
 // Get student details
 $stmt = $pdo->prepare("
-    SELECT sd.*, c.course_name, d.department_name, u.first_name, u.last_name, u.email
+    SELECT sd.*, c.course_name, d.dept_name as department_name, u.first_name, u.last_name, u.email
     FROM student_details sd
     JOIN users u ON sd.user_id = u.id
     LEFT JOIN courses c ON sd.course_id = c.id
@@ -158,38 +158,7 @@ $notesCount = $stmt->fetchColumn();
                     </div>
                 </div>
                 
-                <div class="card">
-                    <div class="card-header"><h3>Student Information</h3></div>
-                    <div class="card-body">
-                        <div class="info-grid">
-                            <div class="info-item">
-                                <label>Roll Number</label>
-                                <span><?php echo htmlspecialchars($studentDetails['roll_number'] ?? '-'); ?></span>
-                            </div>
-                            <div class="info-item">
-                                <label>Course</label>
-                                <span><?php echo htmlspecialchars($studentDetails['course_name'] ?? '-'); ?></span>
-                            </div>
-                            <div class="info-item">
-                                <label>Department</label>
-                                <span><?php echo htmlspecialchars($studentDetails['department_name'] ?? '-'); ?></span>
-                            </div>
-                            <div class="info-item">
-                                <label>Semester</label>
-                                <span><?php echo $studentDetails['current_semester'] ?? '-'; ?></span>
-                            </div>
-                            <div class="info-item">
-                                <label>Batch Year</label>
-                                <span><?php echo $studentDetails['batch_year'] ?? '-'; ?></span>
-                            </div>
-                            <div class="info-item">
-                                <label>Email</label>
-                                <span><?php echo htmlspecialchars($studentDetails['email'] ?? '-'); ?></span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
+               
                 <div class="card">
                     <div class="card-header"><h3>Current Semester Subjects</h3></div>
                     <div class="card-body">

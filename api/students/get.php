@@ -23,11 +23,11 @@ try {
             u.user_id, u.first_name, u.last_name, u.email, u.phone, u.status,
             s.roll_number, s.semester, s.admission_date,
             c.course_name, c.course_code,
-            d.department_name
+            d.dept_name as department_name
         FROM users u
         JOIN students s ON u.user_id = s.user_id
         JOIN courses c ON s.course_id = c.course_id
-        JOIN departments d ON c.department_id = d.department_id
+        JOIN departments d ON c.department_id = d.id
         WHERE u.user_id = ? AND u.role = 'student'
     ");
     $stmt->execute([$student_id]);

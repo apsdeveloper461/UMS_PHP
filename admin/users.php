@@ -45,6 +45,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                 $stmt = $pdo->prepare("INSERT INTO users (user_id, email, password, first_name, last_name, phone, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())");
                 $stmt->execute([$user_id, $email, $hashedPassword, $first_name, $last_name, $phone, $role]);
                 
+                $newUserId = $pdo->lastInsertId();
+                
+                // If student, create student_details record with course
+                if ($role === 'student') {
+                    $course_id = (int)($_POST['course_id'] ?? 0);
+                    $roll_number = trim($_POST['roll_number'] ?? $user_id);
+                    $current_semester = (int)($_POST['current_semester'] ?? 1);
+                    $batch_year = (int)($_POST['batch_year'] ?? date('Y'));
+                    
+                    $stmt = $pdo->prepare("INSERT INTO student_details (user_id, roll_number, course_id, current_semester, batch_year, admission_date) VALUES (?, ?, ?, ?, ?, CURDATE())");
+                    $stmt->execute([$newUserId, $roll_number, $course_id ?: null, $current_semester, $batch_year]);
+                }
+                
+                // If faculty, create faculty_details record
+                if ($role === 'faculty') {
+                    $department_id = (int)($_POST['department_id'] ?? 0);
+                    $designation = trim($_POST['designation'] ?? 'Lecturer');
+                    
+                    $stmt = $pdo->prepare("INSERT INTO faculty_details (user_id, department_id, designation, joining_date) VALUES (?, ?, ?, CURDATE())");
+                    $stmt->execute([$newUserId, $department_id ?: null, $designation]);
+                }
+                
                 echo json_encode(['success' => true, 'message' => 'User created successfully']);
                 break;
                 
@@ -78,6 +100,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                     $stmt->execute([$email, $first_name, $last_name, $phone, $role, $id]);
                 }
                 
+                // Update student details if student
+                if ($role === 'student') {
+                    $course_id = (int)($_POST['course_id'] ?? 0);
+                    $current_semester = (int)($_POST['current_semester'] ?? 1);
+                    $batch_year = (int)($_POST['batch_year'] ?? date('Y'));
+                    
+                    // Check if student_details exists
+                    $stmt = $pdo->prepare("SELECT id FROM student_details WHERE user_id = ?");
+                    $stmt->execute([$id]);
+                    if ($stmt->fetch()) {
+                        $stmt = $pdo->prepare("UPDATE student_details SET course_id = ?, current_semester = ?, batch_year = ? WHERE user_id = ?");
+                        $stmt->execute([$course_id ?: null, $current_semester, $batch_year, $id]);
+                    } else {
+                        $stmt = $pdo->prepare("SELECT user_id FROM users WHERE id = ?");
+                        $stmt->execute([$id]);
+                        $userIdStr = $stmt->fetchColumn();
+                        $stmt = $pdo->prepare("INSERT INTO student_details (user_id, roll_number, course_id, current_semester, batch_year, admission_date) VALUES (?, ?, ?, ?, ?, CURDATE())");
+                        $stmt->execute([$id, $userIdStr, $course_id ?: null, $current_semester, $batch_year]);
+                    }
+                }
+                
+                // Update faculty details if faculty
+                if ($role === 'faculty') {
+                    $department_id = (int)($_POST['department_id'] ?? 0);
+                    $designation = trim($_POST['designation'] ?? 'Lecturer');
+                    
+                    $stmt = $pdo->prepare("SELECT id FROM faculty_details WHERE user_id = ?");
+                    $stmt->execute([$id]);
+                    if ($stmt->fetch()) {
+                        $stmt = $pdo->prepare("UPDATE faculty_details SET department_id = ?, designation = ? WHERE user_id = ?");
+                        $stmt->execute([$department_id ?: null, $designation, $id]);
+                    } else {
+                        $stmt = $pdo->prepare("INSERT INTO faculty_details (user_id, department_id, designation, joining_date) VALUES (?, ?, ?, CURDATE())");
+                        $stmt->execute([$id, $department_id ?: null, $designation]);
+                    }
+                }
+                
                 echo json_encode(['success' => true, 'message' => 'User updated successfully']);
                 break;
                 
@@ -109,6 +168,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                     throw new Exception('User not found');
                 }
                 
+                // Get student details if student
+                if ($user['role'] === 'student') {
+                    $stmt = $pdo->prepare("SELECT course_id, current_semester, batch_year, roll_number FROM student_details WHERE user_id = ?");
+                    $stmt->execute([$id]);
+                    $studentDetails = $stmt->fetch(PDO::FETCH_ASSOC);
+                    if ($studentDetails) {
+                        $user = array_merge($user, $studentDetails);
+                    }
+                }
+                
+                // Get faculty details if faculty
+                if ($user['role'] === 'faculty') {
+                    $stmt = $pdo->prepare("SELECT department_id, designation FROM faculty_details WHERE user_id = ?");
+                    $stmt->execute([$id]);
+                    $facultyDetails = $stmt->fetch(PDO::FETCH_ASSOC);
+                    if ($facultyDetails) {
+                        $user = array_merge($user, $facultyDetails);
+                    }
+                }
+                
                 echo json_encode(['success' => true, 'user' => $user]);
                 break;
                 
@@ -120,6 +199,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
     }
     exit;
 }
+
+// Fetch courses for student assignment
+$stmt = $pdo->query("SELECT id, course_code, course_name FROM courses ORDER BY course_name");
+$courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Fetch departments for faculty assignment
+$stmt = $pdo->query("SELECT id, dept_code, dept_name FROM departments ORDER BY dept_name");
+$departments = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Fetch users with pagination
 $page = (int)($_GET['page'] ?? 1);
@@ -150,8 +237,19 @@ $stmt->execute($params);
 $totalUsers = $stmt->fetchColumn();
 $totalPages = ceil($totalUsers / $limit);
 
-// Get users
-$stmt = $pdo->prepare("SELECT id, user_id, email, first_name, last_name, phone, role, status, created_at FROM users WHERE $where ORDER BY created_at DESC LIMIT $limit OFFSET $offset");
+// Get users with course/department info
+$stmt = $pdo->prepare("
+    SELECT u.id, u.user_id, u.email, u.first_name, u.last_name, u.phone, u.role, u.status, u.created_at,
+           c.course_name, d.dept_name as department_name
+    FROM users u
+    LEFT JOIN student_details sd ON u.id = sd.user_id AND u.role = 'student'
+    LEFT JOIN courses c ON sd.course_id = c.id
+    LEFT JOIN faculty_details fd ON u.id = fd.user_id AND u.role = 'faculty'
+    LEFT JOIN departments d ON fd.department_id = d.id
+    WHERE $where 
+    ORDER BY u.created_at DESC 
+    LIMIT $limit OFFSET $offset
+");
 $stmt->execute($params);
 $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
@@ -278,8 +376,20 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .form-group input:focus,
         .form-group select:focus {
             outline: none;
-            border-color: var(--primary-color);
+            border-color: var(--role-admin);
             box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.1);
+        }
+        
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+        }
+        
+        #studentFields, #facultyFields {
+            border-top: 1px solid var(--border-color);
+            margin-top: 1rem;
+            padding-top: 1rem;
         }
         
         /* Password Toggle Styles */
@@ -307,7 +417,7 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         
         .password-toggle:hover {
-            color: var(--primary-color);
+            color: var(--role-admin);
         }
         
         .password-toggle svg {
@@ -414,7 +524,7 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
             width: 40px;
             height: 40px;
             border-radius: 50%;
-            background: var(--primary-color);
+            background: var(--role-admin);
             color: white;
             display: flex;
             align-items: center;
@@ -458,6 +568,20 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
             color: #16a34a;
         }
         
+        .course-badge, .dept-badge {
+            background: var(--bg-secondary);
+            padding: 0.25rem 0.6rem;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            color: var(--text-primary);
+        }
+        
+        .no-course {
+            color: #d97706;
+            font-size: 0.85rem;
+            font-style: italic;
+        }
+        
         .action-buttons {
             display: flex;
             gap: 0.5rem;
@@ -475,7 +599,7 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
         .btn-icon:hover {
             background: var(--bg-secondary);
-            color: var(--primary-color);
+            color: var(--role-admin);
         }
         
         .btn-icon.delete:hover {
@@ -504,14 +628,14 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         
         .pagination a:hover {
-            background: var(--primary-color);
-            border-color: var(--primary-color);
+            background: var(--role-admin);
+            border-color: var(--role-admin);
             color: white;
         }
         
         .pagination .active {
-            background: var(--primary-color);
-            border-color: var(--primary-color);
+            background: var(--role-admin);
+            border-color: var(--role-admin);
             color: white;
         }
         
@@ -549,7 +673,7 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         
         .btn-primary {
-            background: var(--primary-color);
+            background: var(--role-admin);
             color: white;
         }
         
@@ -692,6 +816,7 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                 <tr>
                                     <th>User</th>
                                     <th>Role</th>
+                                    <th>Course/Dept</th>
                                     <th>Email</th>
                                     <th>Joined</th>
                                     <th>Actions</th>
@@ -717,6 +842,23 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                             <span class="role-badge <?php echo $user['role']; ?>">
                                                 <?php echo ucfirst($user['role']); ?>
                                             </span>
+                                        </td>
+                                        <td>
+                                            <?php if ($user['role'] === 'student'): ?>
+                                                <?php if ($user['course_name']): ?>
+                                                    <span class="course-badge"><?php echo htmlspecialchars($user['course_name']); ?></span>
+                                                <?php else: ?>
+                                                    <span class="no-course">Not assigned</span>
+                                                <?php endif; ?>
+                                            <?php elseif ($user['role'] === 'faculty'): ?>
+                                                <?php if ($user['department_name']): ?>
+                                                    <span class="dept-badge"><?php echo htmlspecialchars($user['department_name']); ?></span>
+                                                <?php else: ?>
+                                                    <span class="no-course">Not assigned</span>
+                                                <?php endif; ?>
+                                            <?php else: ?>
+                                                <span class="text-muted">-</span>
+                                            <?php endif; ?>
                                         </td>
                                         <td><?php echo htmlspecialchars($user['email']); ?></td>
                                         <td><?php echo date('M d, Y', strtotime($user['created_at'])); ?></td>
@@ -820,13 +962,63 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     
                     <div class="form-group">
                         <label for="role">Role *</label>
-                        <select id="role" name="role" required>
+                        <select id="role" name="role" required onchange="toggleRoleFields()">
                             <option value="student">Student</option>
                             <option value="faculty">Faculty</option>
                             <option value="admin">Admin</option>
                             <option value="librarian">Librarian</option>
                             <option value="warden">Warden</option>
                         </select>
+                    </div>
+                    
+                    <!-- Student Fields -->
+                    <div id="studentFields">
+                        <div class="form-group">
+                            <label for="course_id">Course/Degree *</label>
+                            <select id="course_id" name="course_id">
+                                <option value="">-- Select Course --</option>
+                                <?php foreach ($courses as $course): ?>
+                                    <option value="<?php echo $course['id']; ?>"><?php echo htmlspecialchars($course['course_code'] . ' - ' . $course['course_name']); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="current_semester">Semester</label>
+                                <select id="current_semester" name="current_semester">
+                                    <?php for ($i = 1; $i <= 8; $i++): ?>
+                                        <option value="<?php echo $i; ?>">Semester <?php echo $i; ?></option>
+                                    <?php endfor; ?>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="batch_year">Batch Year</label>
+                                <input type="number" id="batch_year" name="batch_year" value="<?php echo date('Y'); ?>" min="2000" max="2100">
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Faculty Fields -->
+                    <div id="facultyFields" style="display: none;">
+                        <div class="form-group">
+                            <label for="department_id">Department *</label>
+                            <select id="department_id" name="department_id">
+                                <option value="">-- Select Department --</option>
+                                <?php foreach ($departments as $dept): ?>
+                                    <option value="<?php echo $dept['id']; ?>"><?php echo htmlspecialchars($dept['dept_code'] . ' - ' . $dept['dept_name']); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="designation">Designation</label>
+                            <select id="designation" name="designation">
+                                <option value="Lecturer">Lecturer</option>
+                                <option value="Assistant Professor">Assistant Professor</option>
+                                <option value="Associate Professor">Associate Professor</option>
+                                <option value="Professor">Professor</option>
+                                <option value="HOD">HOD</option>
+                            </select>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -911,6 +1103,7 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
             
             modal.classList.add('active');
             lucide.createIcons();
+            toggleRoleFields();
         }
         
         function closeModal() {
@@ -920,6 +1113,16 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
         function closeDeleteModal() {
             document.getElementById('deleteModal').classList.remove('active');
             deleteUserId = null;
+        }
+        
+        // Toggle role-specific fields
+        function toggleRoleFields() {
+            const role = document.getElementById('role').value;
+            const studentFields = document.getElementById('studentFields');
+            const facultyFields = document.getElementById('facultyFields');
+            
+            studentFields.style.display = role === 'student' ? 'block' : 'none';
+            facultyFields.style.display = role === 'faculty' ? 'block' : 'none';
         }
         
         // Edit user
@@ -946,6 +1149,19 @@ $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
                     document.getElementById('phone').value = user.phone || '';
                     document.getElementById('role').value = user.role;
                     document.getElementById('password').value = '';
+                    
+                    // Set student fields
+                    if (user.role === 'student') {
+                        document.getElementById('course_id').value = user.course_id || '';
+                        document.getElementById('current_semester').value = user.current_semester || 1;
+                        document.getElementById('batch_year').value = user.batch_year || new Date().getFullYear();
+                    }
+                    
+                    // Set faculty fields
+                    if (user.role === 'faculty') {
+                        document.getElementById('department_id').value = user.department_id || '';
+                        document.getElementById('designation').value = user.designation || 'Lecturer';
+                    }
                     
                     openModal('edit');
                 } else {

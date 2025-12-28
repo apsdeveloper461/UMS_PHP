@@ -82,6 +82,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
                 
                 echo json_encode(['success' => true, 'subject' => $subject]);
                 break;
+            
+            case 'get_assigned_faculty':
+                $subject_id = (int)($_POST['subject_id'] ?? 0);
+                $stmt = $pdo->prepare("
+                    SELECT fs.id as assignment_id, fs.faculty_id, fs.academic_year, 
+                           u.first_name, u.last_name, u.email
+                    FROM faculty_subjects fs
+                    JOIN users u ON fs.faculty_id = u.id
+                    WHERE fs.subject_id = ?
+                    ORDER BY fs.academic_year DESC
+                ");
+                $stmt->execute([$subject_id]);
+                $faculty = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                
+                echo json_encode(['success' => true, 'faculty' => $faculty]);
+                break;
+            
+            case 'assign_faculty':
+                $subject_id = (int)($_POST['subject_id'] ?? 0);
+                $faculty_id = (int)($_POST['faculty_id'] ?? 0);
+                $academic_year = trim($_POST['academic_year'] ?? date('Y'));
+                
+                if ($subject_id <= 0 || $faculty_id <= 0) {
+                    throw new Exception('Invalid subject or faculty selection');
+                }
+                
+                // Check if already assigned
+                $stmt = $pdo->prepare("SELECT id FROM faculty_subjects WHERE faculty_id = ? AND subject_id = ? AND academic_year = ?");
+                $stmt->execute([$faculty_id, $subject_id, $academic_year]);
+                if ($stmt->fetch()) {
+                    throw new Exception('Faculty is already assigned to this subject for this year');
+                }
+                
+                $stmt = $pdo->prepare("INSERT INTO faculty_subjects (faculty_id, subject_id, academic_year, created_at) VALUES (?, ?, ?, NOW())");
+                $stmt->execute([$faculty_id, $subject_id, $academic_year]);
+                
+                echo json_encode(['success' => true, 'message' => 'Faculty assigned successfully']);
+                break;
+            
+            case 'unassign_faculty':
+                $assignment_id = (int)($_POST['assignment_id'] ?? 0);
+                if ($assignment_id <= 0) throw new Exception('Invalid assignment ID');
+                
+                $stmt = $pdo->prepare("DELETE FROM faculty_subjects WHERE id = ?");
+                $stmt->execute([$assignment_id]);
+                
+                echo json_encode(['success' => true, 'message' => 'Faculty unassigned successfully']);
+                break;
                 
             default:
                 throw new Exception('Invalid action');
@@ -95,6 +143,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ajax'])) {
 // Fetch courses for dropdown
 $stmt = $pdo->query("SELECT id, course_code, course_name FROM courses ORDER BY course_name");
 $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Fetch faculty for assignment dropdown
+$stmt = $pdo->query("SELECT id, first_name, last_name, email FROM users WHERE role = 'faculty' AND status = 'active' ORDER BY first_name, last_name");
+$facultyList = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Fetch subjects
 $page = (int)($_GET['page'] ?? 1);
@@ -118,7 +170,8 @@ $totalSubjects = $stmt->fetchColumn();
 $totalPages = ceil($totalSubjects / $limit);
 
 $stmt = $pdo->prepare("
-    SELECT s.*, c.course_name 
+    SELECT s.*, c.course_name, 
+           (SELECT COUNT(*) FROM faculty_subjects fs WHERE fs.subject_id = s.id) as faculty_count
     FROM subjects s 
     LEFT JOIN courses c ON s.course_id = c.id 
     WHERE $where 
@@ -218,7 +271,7 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .form-group textarea { resize: vertical; min-height: 80px; }
         .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
             outline: none;
-            border-color: var(--primary-color);
+            border-color: var(--role-admin);
         }
         
         .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
@@ -294,7 +347,7 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
             height: 18px;
         }
         
-        .btn-icon:hover { background: var(--bg-secondary); color: var(--primary-color); }
+        .btn-icon:hover { background: var(--bg-secondary); color: var(--role-admin); }
         .btn-icon.delete:hover { background: #fee2e2; color: #dc2626; }
         
         .pagination {
@@ -315,8 +368,8 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         
         .pagination a:hover, .pagination .active {
-            background: var(--primary-color);
-            border-color: var(--primary-color);
+            background: var(--role-admin);
+            border-color: var(--role-admin);
             color: white;
         }
         
@@ -340,7 +393,7 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
             height: 18px;
         }
         
-        .btn-primary { background: var(--primary-color); color: white; }
+        .btn-primary { background: var(--role-admin); color: white; }
         .btn-secondary { background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); }
         .btn-danger { background: #dc2626; color: white; }
         
@@ -371,6 +424,99 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
             font-size: 0.8rem;
             font-weight: 500;
             background: var(--bg-secondary);
+        }
+        
+        .faculty-badge.assigned {
+            background: #dcfce7;
+            color: #16a34a;
+        }
+        
+        .faculty-badge.unassigned {
+            background: #fef3c7;
+            color: #d97706;
+        }
+        
+        .btn-icon.assign:hover {
+            background: var(--role-admin-light);
+            color: var(--role-admin);
+        }
+        
+        .assigned-faculty-list {
+            max-height: 200px;
+            overflow-y: auto;
+            margin-bottom: 1rem;
+        }
+        
+        .assigned-faculty-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem;
+            background: var(--bg-secondary);
+            border-radius: 8px;
+            margin-bottom: 0.5rem;
+        }
+        
+        .assigned-faculty-item:last-child {
+            margin-bottom: 0;
+        }
+        
+        .faculty-info {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .faculty-name {
+            font-weight: 500;
+            color: var(--text-primary);
+        }
+        
+        .faculty-email {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+        
+        .faculty-year {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+        }
+        
+        .btn-remove {
+            background: #fee2e2;
+            color: #dc2626;
+            border: none;
+            padding: 0.35rem 0.75rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.8rem;
+        }
+        
+        .btn-remove:hover {
+            background: #fecaca;
+        }
+        
+        .no-faculty {
+            text-align: center;
+            color: var(--text-secondary);
+            padding: 1rem;
+            background: var(--bg-secondary);
+            border-radius: 8px;
+        }
+        
+        .assign-form {
+            display: grid;
+            grid-template-columns: 1fr auto auto;
+            gap: 0.75rem;
+            align-items: end;
+            padding-top: 1rem;
+            border-top: 1px solid var(--border-color);
+        }
+        
+        @media (max-width: 600px) {
+            .assign-form {
+                grid-template-columns: 1fr;
+            }
         }
     </style>
 </head>
@@ -416,6 +562,7 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                     <th>Course</th>
                                     <th>Semester</th>
                                     <th>Credits</th>
+                                    <th>Faculty</th>
                                     <th>Actions</th>
                                 </tr>
                             </thead>
@@ -428,7 +575,15 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
                                         <td><span class="badge">Sem <?php echo $subject['semester'] ?: 'N/A'; ?></span></td>
                                         <td><?php echo $subject['credits']; ?></td>
                                         <td>
+                                            <span class="badge faculty-badge <?php echo $subject['faculty_count'] > 0 ? 'assigned' : 'unassigned'; ?>">
+                                                <?php echo $subject['faculty_count']; ?> assigned
+                                            </span>
+                                        </td>
+                                        <td>
                                             <div class="action-buttons">
+                                                <button class="btn-icon assign" onclick="openAssignModal(<?php echo $subject['id']; ?>, '<?php echo htmlspecialchars($subject['subject_name']); ?>')" title="Assign Faculty">
+                                                    <i data-lucide="user-plus"></i>
+                                                </button>
                                                 <button class="btn-icon" onclick="editSubject(<?php echo $subject['id']; ?>)" title="Edit">
                                                     <i data-lucide="edit-2"></i>
                                                 </button>
@@ -549,11 +704,53 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
         </div>
     </div>
     
+    <!-- Faculty Assignment Modal -->
+    <div class="modal-overlay" id="assignModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Assign Faculty</h3>
+                <button class="modal-close" onclick="closeAssignModal()"><i data-lucide="x"></i></button>
+            </div>
+            <div class="modal-body">
+                <p style="margin-bottom: 1rem;">Subject: <strong id="assignSubjectName"></strong></p>
+                <input type="hidden" id="assignSubjectId">
+                
+                <h4 style="font-size: 0.95rem; margin-bottom: 0.75rem; color: var(--text-secondary);">Currently Assigned Faculty</h4>
+                <div class="assigned-faculty-list" id="assignedFacultyList">
+                    <div class="no-faculty">Loading...</div>
+                </div>
+                
+                <div class="assign-form">
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="assign_faculty_id">Select Faculty</label>
+                        <select id="assign_faculty_id" name="assign_faculty_id">
+                            <option value="">-- Select Faculty --</option>
+                            <?php foreach ($facultyList as $f): ?>
+                                <option value="<?php echo $f['id']; ?>"><?php echo htmlspecialchars($f['first_name'] . ' ' . $f['last_name'] . ' (' . $f['email'] . ')'); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="academic_year">Year</label>
+                        <input type="text" id="academic_year" name="academic_year" value="<?php echo date('Y'); ?>" style="width: 100px;">
+                    </div>
+                    <button type="button" class="btn btn-primary" onclick="assignFaculty()" style="height: 42px;">
+                        <i data-lucide="plus"></i> Assign
+                    </button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeAssignModal()">Close</button>
+            </div>
+        </div>
+    </div>
+    
     <div class="toast" id="toast"></div>
     
     <script>
         lucide.createIcons();
         let deleteId = null;
+        let currentAssignSubjectId = null;
         
         function openModal(mode) {
             if (mode === 'add') {
@@ -569,6 +766,109 @@ $subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
         function closeModal() { document.getElementById('subjectModal').classList.remove('active'); }
         function closeDeleteModal() { document.getElementById('deleteModal').classList.remove('active'); deleteId = null; }
+        function closeAssignModal() { document.getElementById('assignModal').classList.remove('active'); currentAssignSubjectId = null; }
+        
+        async function openAssignModal(subjectId, subjectName) {
+            currentAssignSubjectId = subjectId;
+            document.getElementById('assignSubjectId').value = subjectId;
+            document.getElementById('assignSubjectName').textContent = subjectName;
+            document.getElementById('assignModal').classList.add('active');
+            lucide.createIcons();
+            await loadAssignedFaculty(subjectId);
+        }
+        
+        async function loadAssignedFaculty(subjectId) {
+            const listContainer = document.getElementById('assignedFacultyList');
+            listContainer.innerHTML = '<div class="no-faculty">Loading...</div>';
+            
+            const formData = new FormData();
+            formData.append('ajax', '1');
+            formData.append('action', 'get_assigned_faculty');
+            formData.append('subject_id', subjectId);
+            
+            try {
+                const response = await fetch('', { method: 'POST', body: formData });
+                const data = await response.json();
+                
+                if (data.success) {
+                    if (data.faculty.length === 0) {
+                        listContainer.innerHTML = '<div class="no-faculty">No faculty assigned yet</div>';
+                    } else {
+                        listContainer.innerHTML = data.faculty.map(f => `
+                            <div class="assigned-faculty-item">
+                                <div class="faculty-info">
+                                    <span class="faculty-name">${f.first_name} ${f.last_name}</span>
+                                    <span class="faculty-email">${f.email}</span>
+                                    <span class="faculty-year">Year: ${f.academic_year || 'N/A'}</span>
+                                </div>
+                                <button class="btn-remove" onclick="unassignFaculty(${f.assignment_id})">Remove</button>
+                            </div>
+                        `).join('');
+                    }
+                } else {
+                    listContainer.innerHTML = '<div class="no-faculty">Error loading faculty</div>';
+                }
+            } catch (error) {
+                listContainer.innerHTML = '<div class="no-faculty">Error loading faculty</div>';
+            }
+        }
+        
+        async function assignFaculty() {
+            const facultyId = document.getElementById('assign_faculty_id').value;
+            const academicYear = document.getElementById('academic_year').value;
+            
+            if (!facultyId) {
+                showToast('Please select a faculty member', 'error');
+                return;
+            }
+            
+            const formData = new FormData();
+            formData.append('ajax', '1');
+            formData.append('action', 'assign_faculty');
+            formData.append('subject_id', currentAssignSubjectId);
+            formData.append('faculty_id', facultyId);
+            formData.append('academic_year', academicYear);
+            
+            try {
+                const response = await fetch('', { method: 'POST', body: formData });
+                const data = await response.json();
+                
+                if (data.success) {
+                    showToast(data.message, 'success');
+                    document.getElementById('assign_faculty_id').value = '';
+                    await loadAssignedFaculty(currentAssignSubjectId);
+                    setTimeout(() => location.reload(), 1500);
+                } else {
+                    showToast(data.message, 'error');
+                }
+            } catch (error) {
+                showToast('Error assigning faculty', 'error');
+            }
+        }
+        
+        async function unassignFaculty(assignmentId) {
+            if (!confirm('Are you sure you want to remove this faculty assignment?')) return;
+            
+            const formData = new FormData();
+            formData.append('ajax', '1');
+            formData.append('action', 'unassign_faculty');
+            formData.append('assignment_id', assignmentId);
+            
+            try {
+                const response = await fetch('', { method: 'POST', body: formData });
+                const data = await response.json();
+                
+                if (data.success) {
+                    showToast(data.message, 'success');
+                    await loadAssignedFaculty(currentAssignSubjectId);
+                    setTimeout(() => location.reload(), 1500);
+                } else {
+                    showToast(data.message, 'error');
+                }
+            } catch (error) {
+                showToast('Error removing faculty', 'error');
+            }
+        }
         
         async function editSubject(id) {
             const formData = new FormData();

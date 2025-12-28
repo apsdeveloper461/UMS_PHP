@@ -61,11 +61,46 @@ try {
     <script src="https://unpkg.com/lucide@latest"></script>
     <style>
         /* Dashboard Specific Styles */
-        .dashboard-grid {
+        .admin-layout {
+            display: flex;
+            min-height: 100vh;
+            background: var(--bg-secondary);
+        }
+        
+        .main-content {
+            flex: 1;
+            margin-left: 260px;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .content-wrapper {
+            padding: 1.5rem;
+            flex: 1;
+        }
+        
+        .page-header {
+            margin-bottom: 1.5rem;
+        }
+        
+        .page-header h1 {
+            margin: 0 0 0.25rem;
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+        
+        .page-header p {
+            margin: 0;
+            color: var(--text-secondary);
+        }
+        
+        /* Stats Grid - Admin Purple Theme */
+        .stats-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
             gap: 1.5rem;
-            margin-bottom: 2rem;
+            margin-bottom: 1.5rem;
         }
         
         .stat-card {
@@ -85,8 +120,8 @@ try {
         }
         
         .stat-icon {
-            width: 56px;
-            height: 56px;
+            width: 48px;
+            height: 48px;
             border-radius: 12px;
             display: flex;
             align-items: center;
@@ -94,35 +129,42 @@ try {
             flex-shrink: 0;
         }
         
-        .stat-icon i {
-            width: 28px;
-            height: 28px;
-            color: white;
+        .stat-icon svg {
+            width: 24px;
+            height: 24px;
         }
         
-        .stat-icon.blue { background: linear-gradient(135deg, #3b82f6, #2563eb); }
-        .stat-icon.green { background: linear-gradient(135deg, #22c55e, #16a34a); }
-        .stat-icon.purple { background: var(--role-admin); }
-        .stat-icon.orange { background: linear-gradient(135deg, #f97316, #ea580c); }
-        .stat-icon.red { background: linear-gradient(135deg, #ef4444, #dc2626); }
-        .stat-icon.teal { background: linear-gradient(135deg, #14b8a6, #0d9488); }
+        .stat-icon.primary { background: var(--role-admin-light); color: var(--role-admin); }
+        .stat-icon.success { background: rgba(34, 197, 94, 0.1); color: #16a34a; }
+        .stat-icon.warning { background: rgba(234, 179, 8, 0.1); color: #ca8a04; }
+        .stat-icon.info { background: rgba(59, 130, 246, 0.1); color: #2563eb; }
+        .stat-icon.orange { background: rgba(249, 115, 22, 0.1); color: #ea580c; }
+        .stat-icon.teal { background: rgba(20, 184, 166, 0.1); color: #0d9488; }
         
-        .stat-info h3 {
-            font-size: 2rem;
+        .stat-content { flex: 1; }
+        
+        .stat-label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.25rem;
+        }
+        
+        .stat-value {
+            font-size: 1.75rem;
             font-weight: 700;
-            margin: 0;
             color: var(--text-primary);
         }
         
-        .stat-info p {
-            margin: 0.25rem 0 0;
+        .stat-change {
+            font-size: 0.75rem;
             color: var(--text-secondary);
-            font-size: 0.9rem;
+            margin-top: 0.25rem;
         }
         
-        .content-grid {
+        /* Dashboard Grid */
+        .dashboard-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            grid-template-columns: repeat(2, 1fr);
             gap: 1.5rem;
         }
         
@@ -384,70 +426,64 @@ try {
                 </div>
                 
                 <!-- Statistics Cards -->
-                <div class="dashboard-grid">
+                <div class="stats-grid">
                     <div class="stat-card">
-                        <div class="stat-icon blue">
-                            <i data-lucide="users"></i>
-                        </div>
-                        <div class="stat-info">
-                            <h3><?php echo number_format($stats['total_users']); ?></h3>
-                            <p>Total Users</p>
+                        <div class="stat-icon primary"><i data-lucide="users"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Total Users</div>
+                            <div class="stat-value"><?php echo number_format($stats['total_users']); ?></div>
+                            <div class="stat-change">All registered users</div>
                         </div>
                     </div>
                     
                     <div class="stat-card">
-                        <div class="stat-icon green">
-                            <i data-lucide="graduation-cap"></i>
-                        </div>
-                        <div class="stat-info">
-                            <h3><?php echo number_format($stats['total_students']); ?></h3>
-                            <p>Students</p>
-                        </div>
-                    </div>
-                    
-                    <div class="stat-card">
-                        <div class="stat-icon purple">
-                            <i data-lucide="briefcase"></i>
-                        </div>
-                        <div class="stat-info">
-                            <h3><?php echo number_format($stats['total_faculty']); ?></h3>
-                            <p>Faculty Members</p>
+                        <div class="stat-icon success"><i data-lucide="graduation-cap"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Students</div>
+                            <div class="stat-value"><?php echo number_format($stats['total_students']); ?></div>
+                            <div class="stat-change">Enrolled students</div>
                         </div>
                     </div>
                     
                     <div class="stat-card">
-                        <div class="stat-icon orange">
-                            <i data-lucide="book-open"></i>
-                        </div>
-                        <div class="stat-info">
-                            <h3><?php echo number_format($stats['total_courses']); ?></h3>
-                            <p>Courses</p>
-                        </div>
-                    </div>
-                    
-                    <div class="stat-card">
-                        <div class="stat-icon red">
-                            <i data-lucide="building-2"></i>
-                        </div>
-                        <div class="stat-info">
-                            <h3><?php echo number_format($stats['total_departments']); ?></h3>
-                            <p>Departments</p>
+                        <div class="stat-icon info"><i data-lucide="briefcase"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Faculty Members</div>
+                            <div class="stat-value"><?php echo number_format($stats['total_faculty']); ?></div>
+                            <div class="stat-change">Teaching staff</div>
                         </div>
                     </div>
                     
                     <div class="stat-card">
-                        <div class="stat-icon teal">
-                            <i data-lucide="file-text"></i>
+                        <div class="stat-icon orange"><i data-lucide="book-open"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Courses</div>
+                            <div class="stat-value"><?php echo number_format($stats['total_courses']); ?></div>
+                            <div class="stat-change">Active courses</div>
                         </div>
-                        <div class="stat-info">
-                            <h3><?php echo number_format($stats['total_subjects']); ?></h3>
-                            <p>Subjects</p>
+                    </div>
+                    
+                    <div class="stat-card">
+                        <div class="stat-icon warning"><i data-lucide="building-2"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Departments</div>
+                            <div class="stat-value"><?php echo number_format($stats['total_departments']); ?></div>
+                            <div class="stat-change">Academic departments</div>
+                        </div>
+                    </div>
+                    
+                    <div class="stat-card">
+                        <div class="stat-icon teal"><i data-lucide="file-text"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Subjects</div>
+                            <div class="stat-value"><?php echo number_format($stats['total_subjects']); ?></div>
+                            <div class="stat-change">Total subjects</div>
                         </div>
                     </div>
                 </div>
                 
                 <!-- Content Grid -->
-                <div class="content-grid">
+                <div class="dashboard-grid">
                     <!-- Recent Users -->
                     <div class="card">
                         <div class="card-header">

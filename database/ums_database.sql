@@ -611,3 +611,14 @@ INSERT INTO books (isbn, book_code, title, author, publisher, publication_year, 
 -- =====================================================
 -- END OF DATABASE SCRIPT
 -- =====================================================
+CREATE TABLE IF NOT EXISTS student_subjects (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    subject_id INT NOT NULL,
+    enrolled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    status ENUM('enrolled', 'dropped', 'completed') DEFAULT 'enrolled',
+    UNIQUE KEY unique_enrollment (student_id, subject_id),
+    FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE CASCADE
+);
+" 2>/dev/null

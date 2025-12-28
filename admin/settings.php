@@ -140,7 +140,7 @@ $stats['subjects'] = $stmt->fetch()['total'];
         .card-header i {
             width: 24px;
             height: 24px;
-            color: var(--primary-color);
+            color: var(--role-admin);
         }
         
         .card-header h2 {
@@ -179,7 +179,7 @@ $stats['subjects'] = $stmt->fetch()['total'];
         
         .form-group input:focus {
             outline: none;
-            border-color: var(--primary-color);
+            border-color: var(--role-admin);
             box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.1);
         }
         
@@ -213,7 +213,7 @@ $stats['subjects'] = $stmt->fetch()['total'];
         }
         
         .password-toggle:hover {
-            color: var(--primary-color);
+            color: var(--role-admin);
         }
         
         .password-toggle svg {
@@ -236,7 +236,7 @@ $stats['subjects'] = $stmt->fetch()['total'];
         }
         
         .btn-primary {
-            background: var(--primary-color);
+            background: var(--role-admin);
             color: white;
         }
         
@@ -290,7 +290,7 @@ $stats['subjects'] = $stmt->fetch()['total'];
             margin: 0;
             font-size: 1.75rem;
             font-weight: 700;
-            color: var(--primary-color);
+            color: var(--role-admin);
         }
         
         .stat-item p {

@@ -221,7 +221,7 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
         .form-group textarea { resize: vertical; min-height: 80px; }
         .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
             outline: none;
-            border-color: var(--primary-color);
+            border-color: var(--role-admin);
             box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.1);
         }
         
@@ -297,7 +297,7 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
             height: 18px;
         }
         
-        .btn-icon:hover { background: var(--bg-secondary); color: var(--primary-color); }
+        .btn-icon:hover { background: var(--bg-secondary); color: var(--role-admin); }
         .btn-icon.delete:hover { background: #fee2e2; color: #dc2626; }
         
         .pagination {
@@ -318,8 +318,8 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
         }
         
         .pagination a:hover, .pagination .active {
-            background: var(--primary-color);
-            border-color: var(--primary-color);
+            background: var(--role-admin);
+            border-color: var(--role-admin);
             color: white;
         }
         
@@ -345,7 +345,7 @@ $courses = $stmt->fetchAll(PDO::FETCH_ASSOC);
             height: 18px;
         }
         
-        .btn-primary { background: var(--primary-color); color: white; }
+        .btn-primary { background: var(--role-admin); color: white; }
         .btn-primary:hover { background: var(--primary-dark); }
         .btn-secondary { background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); }
         .btn-danger { background: #dc2626; color: white; }

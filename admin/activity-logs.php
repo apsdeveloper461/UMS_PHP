@@ -246,7 +246,7 @@ function getActionColor($action) {
             width: 20px;
             height: 20px;
             border-radius: 50%;
-            background: var(--primary-color);
+            background: var(--role-admin);
             color: white;
             display: flex;
             align-items: center;
@@ -273,8 +273,8 @@ function getActionColor($action) {
         }
         
         .pagination a:hover, .pagination .active {
-            background: var(--primary-color);
-            border-color: var(--primary-color);
+            background: var(--role-admin);
+            border-color: var(--role-admin);
             color: white;
         }
         
