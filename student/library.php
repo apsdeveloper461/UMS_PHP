@@ -1,442 +1,238 @@
 <?php
-require_once '../config.php';
-require_once '../includes/Auth.php';
+/**
+ * UMS - Student Library View
+ */
+require_once '../includes/config.php';
+require_once '../includes/auth.php';
 
-$auth = new Auth();
-$auth->requireRole('student');
+requireRole('student');
 
-$student_id = $_SESSION['user_id'];
+$pageTitle = 'Library';
+$currentPage = 'library';
 
-// Get student's library card
+// Get student's issued books
 $stmt = $pdo->prepare("
-    SELECT lc.* FROM library_cards lc
-    WHERE lc.user_id = ? AND lc.status = 'active'
-");
-$stmt->execute([$student_id]);
-$library_card = $stmt->fetch();
-
-// Get currently issued books
-$stmt = $pdo->prepare("
-    SELECT 
-        bi.*,
-        b.title, b.author, b.isbn, b.category, b.shelf_location,
-        DATEDIFF(bi.due_date, CURDATE()) as days_remaining
+    SELECT bi.*, b.title, b.author, b.isbn, b.book_code, b.category, b.shelf_location
     FROM book_issues bi
-    JOIN books b ON bi.book_id = b.book_id
-    WHERE bi.user_id = ? AND bi.status = 'issued'
-    ORDER BY bi.due_date ASC
+    JOIN books b ON bi.book_id = b.id
+    WHERE bi.student_id = ?
+    ORDER BY bi.issue_date DESC
 ");
-$stmt->execute([$student_id]);
-$issued_books = $stmt->fetchAll();
+$stmt->execute([$_SESSION['user_id']]);
+$issuedBooks = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Get history of returned books
-$stmt = $pdo->prepare("
-    SELECT 
-        bi.*,
-        b.title, b.author, b.isbn
-    FROM book_issues bi
-    JOIN books b ON bi.book_id = b.book_id
-    WHERE bi.user_id = ? AND bi.status = 'returned'
-    ORDER BY bi.return_date DESC
-    LIMIT 10
-");
-$stmt->execute([$student_id]);
-$returned_books = $stmt->fetchAll();
+// Get available books in library
+$search = $_GET['search'] ?? '';
+$category = $_GET['category'] ?? '';
 
-// Calculate stats
-$total_issued = count($issued_books);
-$overdue = array_filter($issued_books, fn($b) => $b['days_remaining'] < 0);
-$overdue_count = count($overdue);
+$sql = "SELECT * FROM books WHERE status = 'available' AND available_copies > 0";
+$params = [];
 
-// Calculate total fines
-$fine_per_day = 5;
-$total_fine = 0;
-foreach ($issued_books as $book) {
-    if ($book['days_remaining'] < 0) {
-        $total_fine += abs($book['days_remaining']) * $fine_per_day;
-    }
+if ($search) {
+    $sql .= " AND (title LIKE ? OR author LIKE ? OR isbn LIKE ?)";
+    $searchParam = "%$search%";
+    $params = [$searchParam, $searchParam, $searchParam];
 }
+
+if ($category) {
+    $sql .= " AND category = ?";
+    $params[] = $category;
+}
+
+$sql .= " ORDER BY title";
+$stmt = $pdo->prepare($sql);
+$stmt->execute($params);
+$availableBooks = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Get categories
+$stmt = $pdo->query("SELECT DISTINCT category FROM books WHERE category IS NOT NULL ORDER BY category");
+$categories = $stmt->fetchAll(PDO::FETCH_COLUMN);
+
+// Count currently issued books
+$currentlyIssued = array_filter($issuedBooks, fn($b) => $b['status'] === 'issued');
+$overdueBooks = array_filter($issuedBooks, fn($b) => $b['status'] === 'overdue' || ($b['status'] === 'issued' && strtotime($b['due_date']) < time()));
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Library - UMS</title>
+    <title><?php echo $pageTitle; ?> - UMS Student</title>
     <link rel="stylesheet" href="../assets/css/variables.css">
-    <link rel="stylesheet" href="../assets/css/style.css">
-    <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <link rel="stylesheet" href="../assets/css/base.css">
+    <link rel="stylesheet" href="../assets/css/layout.css">
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <link rel="stylesheet" href="../assets/css/utilities.css">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .admin-layout { display: flex; min-height: 100vh; background: var(--bg-secondary); }
+        .main-content { flex: 1; margin-left: 260px; display: flex; flex-direction: column; }
+        .content-wrapper { padding: 1.5rem; flex: 1; }
+        .page-header { margin-bottom: 1.5rem; }
+        .page-header h1 { margin: 0 0 0.25rem; font-size: 1.5rem; font-weight: 600; }
+        .page-header p { margin: 0; color: var(--text-secondary); }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+        .stat-card { background: white; border-radius: 12px; padding: 1.25rem; box-shadow: var(--shadow-sm); text-align: center; }
+        .stat-card h3 { margin: 0; font-size: 1.75rem; font-weight: 700; }
+        .stat-card p { margin: 0.25rem 0 0; font-size: 0.85rem; color: var(--text-secondary); }
+        .stat-card.cyan h3 { color: #0891b2; }
+        .stat-card.red h3 { color: #dc2626; }
+        .stat-card.green h3 { color: #16a34a; }
+        .card { background: white; border-radius: 12px; box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 1.5rem; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-color); flex-wrap: wrap; gap: 1rem; }
+        .card-header h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+        .card-body { padding: 1.5rem; }
+        .search-form { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+        .search-form input, .search-form select { padding: 0.5rem 1rem; border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.9rem; }
+        .search-form input { width: 200px; }
+        .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; font-weight: 500; cursor: pointer; border: none; }
+        .btn svg { width: 16px; height: 16px; }
+        .btn-primary { background: #0891b2; color: white; }
+        .table-responsive { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 0.875rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }
+        th { background: var(--bg-secondary); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; color: var(--text-secondary); }
+        .badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
+        .badge-success { background: #dcfce7; color: #166534; }
+        .badge-danger { background: #fee2e2; color: #dc2626; }
+        .badge-warning { background: #fef3c7; color: #92400e; }
+        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .books-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+        .book-card { background: var(--bg-secondary); border-radius: 8px; padding: 1.25rem; }
+        .book-card h4 { margin: 0 0 0.5rem; font-size: 1rem; }
+        .book-card p { margin: 0 0 0.25rem; font-size: 0.85rem; color: var(--text-secondary); }
+        .book-meta { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+        .empty-state { text-align: center; padding: 2rem; color: var(--text-secondary); }
+        @media (max-width: 992px) { .main-content { margin-left: 0; } }
+    </style>
 </head>
 <body>
-    <div class="dashboard-layout">
-        <!-- Sidebar -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <a href="dashboard.php" class="logo">
-                    <div class="logo-icon">
-                        <i data-lucide="graduation-cap"></i>
-                    </div>
-                    <span class="logo-text">UMS</span>
-                </a>
-            </div>
-            
-            <nav class="sidebar-nav">
-                <ul>
-                    <li>
-                        <a href="dashboard.php">
-                            <i data-lucide="layout-dashboard"></i>
-                            <span>Dashboard</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="attendance.php">
-                            <i data-lucide="calendar-check"></i>
-                            <span>Attendance</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="marks.php">
-                            <i data-lucide="file-text"></i>
-                            <span>Marks</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="notes.php">
-                            <i data-lucide="book-open"></i>
-                            <span>Notes</span>
-                        </a>
-                    </li>
-                    <li class="active">
-                        <a href="library.php">
-                            <i data-lucide="library"></i>
-                            <span>Library</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="hostel.php">
-                            <i data-lucide="home"></i>
-                            <span>Hostel</span>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            
-            <div class="sidebar-footer">
-                <a href="../api/auth/logout.php" class="logout-btn">
-                    <i data-lucide="log-out"></i>
-                    <span>Logout</span>
-                </a>
-            </div>
-        </aside>
+    <div class="admin-layout">
+        <?php include 'includes/sidebar.php'; ?>
         
-        <!-- Main Content -->
         <main class="main-content">
-            <header class="top-header">
-                <button class="menu-toggle" id="menuToggle">
-                    <i data-lucide="menu"></i>
-                </button>
-                
-                <div class="header-right">
-                    <div class="user-menu">
-                        <img src="../assets/images/default-avatar.png" alt="User" class="user-avatar">
-                        <span class="user-name"><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                    </div>
-                </div>
-            </header>
+            <?php include 'includes/header.php'; ?>
             
             <div class="content-wrapper">
                 <div class="page-header">
-                    <div class="page-title">
-                        <h1>Library</h1>
-                        <p class="text-muted">View your issued books and library card details</p>
+                    <h1>Library</h1>
+                    <p>View issued books and browse library catalog</p>
+                </div>
+                
+                <div class="stats-grid">
+                    <div class="stat-card cyan">
+                        <h3><?php echo count($currentlyIssued); ?></h3>
+                        <p>Currently Issued</p>
+                    </div>
+                    <div class="stat-card red">
+                        <h3><?php echo count($overdueBooks); ?></h3>
+                        <p>Overdue</p>
+                    </div>
+                    <div class="stat-card green">
+                        <h3><?php echo count($issuedBooks) - count($currentlyIssued); ?></h3>
+                        <p>Returned</p>
                     </div>
                 </div>
                 
-                <!-- Library Card -->
-                <?php if ($library_card): ?>
-                <div class="library-card-display mb-4">
-                    <div class="library-card-inner">
-                        <div class="card-header-row">
-                            <div class="library-logo">
-                                <i data-lucide="library"></i>
-                            </div>
-                            <div class="library-name">University Library</div>
-                        </div>
-                        <div class="card-number"><?= htmlspecialchars($library_card['card_number']) ?></div>
-                        <div class="card-details">
-                            <div class="card-detail">
-                                <span class="label">Member</span>
-                                <span class="value"><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                            </div>
-                            <div class="card-detail">
-                                <span class="label">Issued</span>
-                                <span class="value"><?= date('M Y', strtotime($library_card['issue_date'])) ?></span>
-                            </div>
-                            <div class="card-detail">
-                                <span class="label">Valid Till</span>
-                                <span class="value"><?= date('M Y', strtotime($library_card['expiry_date'])) ?></span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <?php else: ?>
-                <div class="alert alert-warning mb-4">
-                    <i data-lucide="alert-triangle"></i>
-                    You don't have an active library card. Please visit the library to get one issued.
-                </div>
-                <?php endif; ?>
-                
-                <!-- Stats -->
-                <div class="grid grid-cols-4 gap-4 mb-4">
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--primary-100); color: var(--primary);">
-                            <i data-lucide="book-open"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= $total_issued ?></span>
-                            <span class="stat-label">Books Issued</span>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: <?= $overdue_count > 0 ? 'var(--error-100)' : 'var(--success-100)' ?>; color: <?= $overdue_count > 0 ? 'var(--error)' : 'var(--success)' ?>;">
-                            <i data-lucide="<?= $overdue_count > 0 ? 'alert-triangle' : 'check-circle' ?>"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= $overdue_count ?></span>
-                            <span class="stat-label">Overdue</span>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--warning-100); color: var(--warning);">
-                            <i data-lucide="indian-rupee"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value">₹<?= number_format($total_fine) ?></span>
-                            <span class="stat-label">Pending Fine</span>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--secondary-100); color: var(--secondary);">
-                            <i data-lucide="book-check"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= count($returned_books) ?></span>
-                            <span class="stat-label">Recently Returned</span>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Currently Issued Books -->
-                <div class="card mb-4">
-                    <div class="card-header">
-                        <h3 class="card-title">Currently Issued Books</h3>
-                    </div>
-                    <div class="card-body p-0">
-                        <?php if (empty($issued_books)): ?>
-                        <div class="empty-state p-6">
-                            <i data-lucide="book" style="width: 48px; height: 48px;"></i>
-                            <h3>No Books Issued</h3>
-                            <p class="text-muted">You don't have any books issued currently.</p>
-                        </div>
+                <!-- My Issued Books -->
+                <div class="card">
+                    <div class="card-header"><h3>My Issued Books</h3></div>
+                    <div class="card-body">
+                        <?php if (empty($issuedBooks)): ?>
+                            <div class="empty-state"><p>No books issued yet</p></div>
                         <?php else: ?>
-                        <div class="table-responsive">
-                            <table class="data-table">
-                                <thead>
-                                    <tr>
-                                        <th>Book</th>
-                                        <th>Author</th>
-                                        <th>Issue Date</th>
-                                        <th>Due Date</th>
-                                        <th>Status</th>
-                                        <th>Location</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach ($issued_books as $book): ?>
-                                    <tr class="<?= $book['days_remaining'] < 0 ? 'overdue-row' : '' ?>">
-                                        <td>
-                                            <div class="book-info">
-                                                <span class="book-title"><?= htmlspecialchars($book['title']) ?></span>
-                                                <span class="book-meta">ISBN: <?= htmlspecialchars($book['isbn']) ?></span>
-                                            </div>
-                                        </td>
-                                        <td><?= htmlspecialchars($book['author']) ?></td>
-                                        <td><?= date('M d, Y', strtotime($book['issue_date'])) ?></td>
-                                        <td class="<?= $book['days_remaining'] < 0 ? 'text-danger font-semibold' : '' ?>">
-                                            <?= date('M d, Y', strtotime($book['due_date'])) ?>
-                                        </td>
-                                        <td>
-                                            <?php if ($book['days_remaining'] < 0): ?>
-                                            <span class="badge badge-danger">
-                                                <?= abs($book['days_remaining']) ?> days overdue
-                                            </span>
-                                            <?php elseif ($book['days_remaining'] <= 3): ?>
-                                            <span class="badge badge-warning">
-                                                <?= $book['days_remaining'] ?> days left
-                                            </span>
-                                            <?php else: ?>
-                                            <span class="badge badge-success">
-                                                <?= $book['days_remaining'] ?> days left
-                                            </span>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td>
-                                            <span class="text-muted"><?= htmlspecialchars($book['shelf_location']) ?></span>
-                                        </td>
-                                    </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
+                            <div class="table-responsive">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Book</th>
+                                            <th>Author</th>
+                                            <th>Issue Date</th>
+                                            <th>Due Date</th>
+                                            <th>Status</th>
+                                            <th>Fine</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($issuedBooks as $book): 
+                                            $isOverdue = $book['status'] === 'issued' && strtotime($book['due_date']) < time();
+                                            $statusClass = match($book['status']) {
+                                                'issued' => $isOverdue ? 'badge-danger' : 'badge-info',
+                                                'returned' => 'badge-success',
+                                                'overdue' => 'badge-danger',
+                                                'lost' => 'badge-warning',
+                                                default => 'badge-info'
+                                            };
+                                        ?>
+                                            <tr>
+                                                <td>
+                                                    <strong><?php echo htmlspecialchars($book['title']); ?></strong>
+                                                    <br><small><?php echo htmlspecialchars($book['book_code']); ?></small>
+                                                </td>
+                                                <td><?php echo htmlspecialchars($book['author'] ?? '-'); ?></td>
+                                                <td><?php echo date('M d, Y', strtotime($book['issue_date'])); ?></td>
+                                                <td><?php echo date('M d, Y', strtotime($book['due_date'])); ?></td>
+                                                <td>
+                                                    <span class="badge <?php echo $statusClass; ?>">
+                                                        <?php echo $isOverdue ? 'Overdue' : ucfirst($book['status']); ?>
+                                                    </span>
+                                                </td>
+                                                <td><?php echo $book['fine_amount'] > 0 ? '₹' . number_format($book['fine_amount'], 2) : '-'; ?></td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
                         <?php endif; ?>
                     </div>
                 </div>
                 
-                <!-- Return History -->
-                <?php if (!empty($returned_books)): ?>
+                <!-- Browse Library -->
                 <div class="card">
                     <div class="card-header">
-                        <h3 class="card-title">Return History</h3>
+                        <h3>Browse Library (<?php echo count($availableBooks); ?> books)</h3>
+                        <form method="GET" class="search-form">
+                            <input type="text" name="search" placeholder="Search books..." value="<?php echo htmlspecialchars($search); ?>">
+                            <select name="category">
+                                <option value="">All Categories</option>
+                                <?php foreach ($categories as $cat): ?>
+                                    <option value="<?php echo htmlspecialchars($cat); ?>" <?php echo ($category === $cat) ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($cat); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <button type="submit" class="btn btn-primary"><i data-lucide="search"></i> Search</button>
+                        </form>
                     </div>
-                    <div class="card-body p-0">
-                        <div class="table-responsive">
-                            <table class="data-table">
-                                <thead>
-                                    <tr>
-                                        <th>Book</th>
-                                        <th>Author</th>
-                                        <th>Issue Date</th>
-                                        <th>Return Date</th>
-                                        <th>Fine</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach ($returned_books as $book): ?>
-                                    <tr>
-                                        <td>
-                                            <span class="font-medium"><?= htmlspecialchars($book['title']) ?></span>
-                                        </td>
-                                        <td><?= htmlspecialchars($book['author']) ?></td>
-                                        <td><?= date('M d, Y', strtotime($book['issue_date'])) ?></td>
-                                        <td><?= date('M d, Y', strtotime($book['return_date'])) ?></td>
-                                        <td>
-                                            <?php if ($book['fine_amount'] > 0): ?>
-                                            <span class="<?= $book['fine_paid'] ? 'text-success' : 'text-danger' ?>">
-                                                ₹<?= number_format($book['fine_amount']) ?>
-                                                <?= $book['fine_paid'] ? '(Paid)' : '(Unpaid)' ?>
-                                            </span>
-                                            <?php else: ?>
-                                            <span class="text-muted">--</span>
+                    <div class="card-body">
+                        <?php if (empty($availableBooks)): ?>
+                            <div class="empty-state"><p>No books found</p></div>
+                        <?php else: ?>
+                            <div class="books-grid">
+                                <?php foreach ($availableBooks as $book): ?>
+                                    <div class="book-card">
+                                        <h4><?php echo htmlspecialchars($book['title']); ?></h4>
+                                        <p><strong>Author:</strong> <?php echo htmlspecialchars($book['author'] ?? 'Unknown'); ?></p>
+                                        <p><strong>ISBN:</strong> <?php echo htmlspecialchars($book['isbn'] ?? '-'); ?></p>
+                                        <p><strong>Shelf:</strong> <?php echo htmlspecialchars($book['shelf_location'] ?? '-'); ?></p>
+                                        <div class="book-meta">
+                                            <?php if ($book['category']): ?>
+                                                <span class="badge badge-info"><?php echo htmlspecialchars($book['category']); ?></span>
                                             <?php endif; ?>
-                                        </td>
-                                    </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
+                                            <span class="badge badge-success"><?php echo $book['available_copies']; ?> available</span>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </div>
-                <?php endif; ?>
             </div>
         </main>
     </div>
     
-    <style>
-        .library-card-display {
-            perspective: 1000px;
-        }
-        
-        .library-card-inner {
-            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-700) 100%);
-            border-radius: var(--radius-xl);
-            padding: var(--spacing-6);
-            color: var(--white);
-            max-width: 450px;
-            box-shadow: var(--shadow-lg);
-        }
-        
-        .card-header-row {
-            display: flex;
-            align-items: center;
-            gap: var(--spacing-3);
-            margin-bottom: var(--spacing-4);
-        }
-        
-        .library-logo {
-            width: 48px;
-            height: 48px;
-            background: rgba(255, 255, 255, 0.2);
-            border-radius: var(--radius-lg);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        
-        .library-logo i {
-            width: 24px;
-            height: 24px;
-        }
-        
-        .library-name {
-            font-size: var(--text-lg);
-            font-weight: var(--font-bold);
-        }
-        
-        .card-number {
-            font-size: var(--text-2xl);
-            font-weight: var(--font-bold);
-            letter-spacing: 4px;
-            margin-bottom: var(--spacing-4);
-            font-family: monospace;
-        }
-        
-        .card-details {
-            display: flex;
-            gap: var(--spacing-6);
-        }
-        
-        .card-detail {
-            display: flex;
-            flex-direction: column;
-        }
-        
-        .card-detail .label {
-            font-size: var(--text-xs);
-            opacity: 0.8;
-            text-transform: uppercase;
-        }
-        
-        .card-detail .value {
-            font-weight: var(--font-semibold);
-        }
-        
-        .book-info {
-            display: flex;
-            flex-direction: column;
-        }
-        
-        .book-title {
-            font-weight: var(--font-medium);
-        }
-        
-        .book-meta {
-            font-size: var(--text-xs);
-            color: var(--text-muted);
-        }
-        
-        .overdue-row {
-            background: rgba(239, 68, 68, 0.05);
-        }
-    </style>
-    
     <script>
         lucide.createIcons();
-        
-        // Sidebar toggle
-        document.getElementById('menuToggle').addEventListener('click', function() {
-            document.getElementById('sidebar').classList.toggle('open');
-        });
     </script>
 </body>
 </html>

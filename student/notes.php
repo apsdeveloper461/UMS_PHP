@@ -1,69 +1,49 @@
 <?php
-require_once '../config.php';
-require_once '../includes/Auth.php';
+/**
+ * UMS - Student Notes View
+ */
+require_once '../includes/config.php';
+require_once '../includes/auth.php';
 
-$auth = new Auth();
-$auth->requireRole('student');
+requireRole('student');
 
-$student_id = $_SESSION['user_id'];
+$pageTitle = 'Notes';
+$currentPage = 'notes';
 
-// Get student's course info
+// Get student details
+$stmt = $pdo->prepare("SELECT * FROM student_details WHERE user_id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$studentDetails = $stmt->fetch(PDO::FETCH_ASSOC);
+
+// Get all notes for student's course
 $stmt = $pdo->prepare("
-    SELECT s.*, c.course_name, c.course_code, d.department_name
-    FROM students s
-    JOIN courses c ON s.course_id = c.course_id
-    JOIN departments d ON c.department_id = d.department_id
-    WHERE s.user_id = ?
+    SELECT n.*, s.subject_name, s.subject_code, u.first_name as faculty_name
+    FROM notes n
+    JOIN subjects s ON n.subject_id = s.id
+    LEFT JOIN users u ON n.faculty_id = u.id
+    WHERE s.course_id = ? AND n.status = 'active'
+    ORDER BY n.created_at DESC
 ");
-$stmt->execute([$student_id]);
-$student_info = $stmt->fetch();
+$stmt->execute([$studentDetails['course_id'] ?? 0]);
+$notes = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Get all subjects for student's course
-$stmt = $pdo->prepare("
-    SELECT s.* FROM subjects s
-    WHERE s.course_id = ?
-    ORDER BY s.subject_name
-");
-$stmt->execute([$student_info['course_id']]);
-$subjects = $stmt->fetchAll();
+// Get subjects for filter
+$stmt = $pdo->prepare("SELECT * FROM subjects WHERE course_id = ? ORDER BY semester, subject_name");
+$stmt->execute([$studentDetails['course_id'] ?? 0]);
+$subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-$selected_subject = $_GET['subject_id'] ?? '';
+$selectedSubject = $_GET['subject_id'] ?? '';
 
-// Get notes for selected subject or all
-if ($selected_subject) {
-    $stmt = $pdo->prepare("
-        SELECT n.*, s.subject_name, u.first_name, u.last_name
-        FROM notes n
-        JOIN subjects s ON n.subject_id = s.subject_id
-        JOIN users u ON n.uploaded_by = u.user_id
-        WHERE n.subject_id = ?
-        ORDER BY n.created_at DESC
-    ");
-    $stmt->execute([$selected_subject]);
-} else {
-    $stmt = $pdo->prepare("
-        SELECT n.*, s.subject_name, u.first_name, u.last_name
-        FROM notes n
-        JOIN subjects s ON n.subject_id = s.subject_id
-        JOIN users u ON n.uploaded_by = u.user_id
-        WHERE s.course_id = ?
-        ORDER BY n.created_at DESC
-    ");
-    $stmt->execute([$student_info['course_id']]);
+// Filter notes if subject selected
+if ($selectedSubject) {
+    $notes = array_filter($notes, fn($note) => $note['subject_id'] == $selectedSubject);
 }
-$notes = $stmt->fetchAll();
 
-// File type icons
-function getFileIcon($type) {
-    $icons = [
-        'pdf' => 'file-text',
-        'doc' => 'file-text',
-        'docx' => 'file-text',
-        'ppt' => 'presentation',
-        'pptx' => 'presentation',
-        'txt' => 'file'
-    ];
-    return $icons[$type] ?? 'file';
+// Handle download tracking
+if (isset($_GET['download']) && is_numeric($_GET['download'])) {
+    $noteId = (int)$_GET['download'];
+    $stmt = $pdo->prepare("UPDATE notes SET download_count = download_count + 1 WHERE id = ?");
+    $stmt->execute([$noteId]);
 }
 ?>
 <!DOCTYPE html>
@@ -71,247 +51,118 @@ function getFileIcon($type) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Course Notes - UMS</title>
+    <title><?php echo $pageTitle; ?> - UMS Student</title>
     <link rel="stylesheet" href="../assets/css/variables.css">
-    <link rel="stylesheet" href="../assets/css/style.css">
-    <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <link rel="stylesheet" href="../assets/css/base.css">
+    <link rel="stylesheet" href="../assets/css/layout.css">
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <link rel="stylesheet" href="../assets/css/utilities.css">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .admin-layout { display: flex; min-height: 100vh; background: var(--bg-secondary); }
+        .main-content { flex: 1; margin-left: 260px; display: flex; flex-direction: column; }
+        .content-wrapper { padding: 1.5rem; flex: 1; }
+        .page-header { margin-bottom: 1.5rem; }
+        .page-header h1 { margin: 0 0 0.25rem; font-size: 1.5rem; font-weight: 600; }
+        .page-header p { margin: 0; color: var(--text-secondary); }
+        .card { background: white; border-radius: 12px; box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 1.5rem; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-color); }
+        .card-header h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+        .card-body { padding: 1.5rem; }
+        .form-group { margin-bottom: 1rem; }
+        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
+        .form-group select { width: 100%; max-width: 300px; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
+        .notes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; }
+        .note-card { background: var(--bg-secondary); border-radius: 8px; padding: 1.25rem; transition: transform 0.2s, box-shadow 0.2s; }
+        .note-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+        .note-card h4 { margin: 0 0 0.5rem; font-size: 1rem; }
+        .note-card p { margin: 0 0 0.75rem; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5; }
+        .note-meta { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+        .badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
+        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .badge-secondary { background: #e5e7eb; color: #4b5563; }
+        .note-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 0.75rem; border-top: 1px solid var(--border-color); }
+        .note-date { font-size: 0.75rem; color: var(--text-secondary); }
+        .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; font-weight: 500; cursor: pointer; border: none; text-decoration: none; }
+        .btn svg { width: 16px; height: 16px; }
+        .btn-primary { background: #0891b2; color: white; }
+        .btn-primary:hover { background: #0e7490; }
+        .empty-state { text-align: center; padding: 3rem; color: var(--text-secondary); }
+        @media (max-width: 992px) { .main-content { margin-left: 0; } }
+    </style>
 </head>
 <body>
-    <div class="dashboard-layout">
-        <!-- Sidebar -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <a href="dashboard.php" class="logo">
-                    <div class="logo-icon">
-                        <i data-lucide="graduation-cap"></i>
-                    </div>
-                    <span class="logo-text">UMS</span>
-                </a>
-            </div>
-            
-            <nav class="sidebar-nav">
-                <ul>
-                    <li>
-                        <a href="dashboard.php">
-                            <i data-lucide="layout-dashboard"></i>
-                            <span>Dashboard</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="attendance.php">
-                            <i data-lucide="calendar-check"></i>
-                            <span>Attendance</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="marks.php">
-                            <i data-lucide="file-text"></i>
-                            <span>Marks</span>
-                        </a>
-                    </li>
-                    <li class="active">
-                        <a href="notes.php">
-                            <i data-lucide="book-open"></i>
-                            <span>Notes</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="library.php">
-                            <i data-lucide="library"></i>
-                            <span>Library</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="hostel.php">
-                            <i data-lucide="home"></i>
-                            <span>Hostel</span>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            
-            <div class="sidebar-footer">
-                <a href="../api/auth/logout.php" class="logout-btn">
-                    <i data-lucide="log-out"></i>
-                    <span>Logout</span>
-                </a>
-            </div>
-        </aside>
+    <div class="admin-layout">
+        <?php include 'includes/sidebar.php'; ?>
         
-        <!-- Main Content -->
         <main class="main-content">
-            <header class="top-header">
-                <button class="menu-toggle" id="menuToggle">
-                    <i data-lucide="menu"></i>
-                </button>
-                
-                <div class="header-right">
-                    <div class="user-menu">
-                        <img src="../assets/images/default-avatar.png" alt="User" class="user-avatar">
-                        <span class="user-name"><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                    </div>
-                </div>
-            </header>
+            <?php include 'includes/header.php'; ?>
             
             <div class="content-wrapper">
                 <div class="page-header">
-                    <div class="page-title">
-                        <h1>Course Notes</h1>
-                        <p class="text-muted">Download study materials uploaded by faculty</p>
-                    </div>
+                    <h1>Study Notes</h1>
+                    <p>Download study materials uploaded by faculty</p>
                 </div>
                 
-                <!-- Filter Section -->
-                <div class="card mb-4">
-                    <div class="card-body">
-                        <form method="GET" class="flex gap-4 flex-wrap items-end">
-                            <div class="form-group mb-0" style="flex: 1; min-width: 250px;">
-                                <label class="form-label">Filter by Subject</label>
-                                <select name="subject_id" class="form-select" onchange="this.form.submit()">
-                                    <option value="">All Subjects</option>
-                                    <?php foreach ($subjects as $subject): ?>
-                                    <option value="<?= $subject['subject_id'] ?>" <?= $selected_subject == $subject['subject_id'] ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($subject['subject_name']) ?>
-                                    </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-                
-                <!-- Notes Grid -->
-                <?php if (empty($notes)): ?>
                 <div class="card">
+                    <div class="card-header">
+                        <h3>Available Notes (<?php echo count($notes); ?>)</h3>
+                    </div>
                     <div class="card-body">
-                        <div class="empty-state">
-                            <i data-lucide="folder-open" style="width: 48px; height: 48px;"></i>
-                            <h3>No Notes Available</h3>
-                            <p class="text-muted">No study materials have been uploaded for your course yet.</p>
-                        </div>
+                        <form method="GET" class="form-group">
+                            <label for="subject_id">Filter by Subject</label>
+                            <select name="subject_id" id="subject_id" onchange="this.form.submit()">
+                                <option value="">All Subjects</option>
+                                <?php foreach ($subjects as $subject): ?>
+                                    <option value="<?php echo $subject['id']; ?>" <?php echo ($selectedSubject == $subject['id']) ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($subject['subject_name']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </form>
+                        
+                        <?php if (empty($notes)): ?>
+                            <div class="empty-state">
+                                <i data-lucide="file-text"></i>
+                                <p>No notes available</p>
+                            </div>
+                        <?php else: ?>
+                            <div class="notes-grid">
+                                <?php foreach ($notes as $note): ?>
+                                    <div class="note-card">
+                                        <h4><?php echo htmlspecialchars($note['title']); ?></h4>
+                                        <p><?php echo htmlspecialchars($note['description'] ?? 'No description provided'); ?></p>
+                                        <div class="note-meta">
+                                            <span class="badge badge-info"><?php echo htmlspecialchars($note['subject_name']); ?></span>
+                                            <span class="badge badge-secondary">
+                                                <i data-lucide="download" style="width: 12px; height: 12px; display: inline;"></i>
+                                                <?php echo $note['download_count']; ?> downloads
+                                            </span>
+                                        </div>
+                                        <div class="note-footer">
+                                            <span class="note-date">
+                                                <?php echo date('M d, Y', strtotime($note['created_at'])); ?>
+                                                <?php if ($note['faculty_name']): ?>
+                                                    • By <?php echo htmlspecialchars($note['faculty_name']); ?>
+                                                <?php endif; ?>
+                                            </span>
+                                            <a href="<?php echo htmlspecialchars($note['file_path']); ?>?download=<?php echo $note['id']; ?>" 
+                                               target="_blank" class="btn btn-primary">
+                                                <i data-lucide="download"></i> Download
+                                            </a>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </div>
-                <?php else: ?>
-                <div class="grid grid-cols-3 gap-4">
-                    <?php foreach ($notes as $note): ?>
-                    <div class="card note-card">
-                        <div class="card-body">
-                            <div class="note-icon">
-                                <i data-lucide="<?= getFileIcon($note['file_type']) ?>"></i>
-                            </div>
-                            <h4 class="note-title"><?= htmlspecialchars($note['title']) ?></h4>
-                            <?php if ($note['description']): ?>
-                            <p class="note-description text-muted"><?= htmlspecialchars($note['description']) ?></p>
-                            <?php endif; ?>
-                            <div class="note-meta">
-                                <span class="badge badge-primary"><?= htmlspecialchars($note['subject_name']) ?></span>
-                                <span class="badge badge-secondary"><?= strtoupper($note['file_type']) ?></span>
-                            </div>
-                            <div class="note-footer">
-                                <div class="note-author">
-                                    <i data-lucide="user"></i>
-                                    <span><?= htmlspecialchars($note['first_name'] . ' ' . $note['last_name']) ?></span>
-                                </div>
-                                <span class="note-date"><?= date('M d, Y', strtotime($note['created_at'])) ?></span>
-                            </div>
-                            <a href="../<?= htmlspecialchars($note['file_path']) ?>" target="_blank" class="btn btn-primary w-full mt-3">
-                                <i data-lucide="download"></i>
-                                Download
-                            </a>
-                        </div>
-                    </div>
-                    <?php endforeach; ?>
-                </div>
-                <?php endif; ?>
             </div>
         </main>
     </div>
     
-    <style>
-        .note-card {
-            transition: transform var(--transition-fast), box-shadow var(--transition-fast);
-        }
-        
-        .note-card:hover {
-            transform: translateY(-4px);
-            box-shadow: var(--shadow-lg);
-        }
-        
-        .note-icon {
-            width: 60px;
-            height: 60px;
-            border-radius: var(--radius-lg);
-            background: linear-gradient(135deg, var(--primary-50), var(--primary-100));
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: var(--spacing-3);
-        }
-        
-        .note-icon i {
-            width: 28px;
-            height: 28px;
-            color: var(--primary);
-        }
-        
-        .note-title {
-            font-size: var(--text-base);
-            font-weight: var(--font-semibold);
-            margin-bottom: var(--spacing-2);
-            color: var(--text-primary);
-        }
-        
-        .note-description {
-            font-size: var(--text-sm);
-            margin-bottom: var(--spacing-3);
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-        }
-        
-        .note-meta {
-            display: flex;
-            align-items: center;
-            gap: var(--spacing-2);
-            margin-bottom: var(--spacing-3);
-            flex-wrap: wrap;
-        }
-        
-        .note-footer {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding-top: var(--spacing-3);
-            border-top: 1px solid var(--border-light);
-            font-size: var(--text-sm);
-        }
-        
-        .note-author {
-            display: flex;
-            align-items: center;
-            gap: var(--spacing-1);
-            color: var(--text-muted);
-        }
-        
-        .note-author i {
-            width: 14px;
-            height: 14px;
-        }
-        
-        .note-date {
-            color: var(--text-muted);
-        }
-    </style>
-    
     <script>
         lucide.createIcons();
-        
-        // Sidebar toggle
-        document.getElementById('menuToggle').addEventListener('click', function() {
-            document.getElementById('sidebar').classList.toggle('open');
-        });
     </script>
 </body>
 </html>

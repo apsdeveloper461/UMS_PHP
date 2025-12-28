@@ -165,7 +165,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'admin@ums.edu';
 .sidebar-logo-icon {
     width: 42px;
     height: 42px;
-    background: linear-gradient(135deg, var(--primary-color), var(--primary-dark));
+    background: linear-gradient(135deg, #a78bfa 0%, #8b5cf6 100%);
     border-radius: 10px;
     display: flex;
     align-items: center;
@@ -217,13 +217,13 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'admin@ums.edu';
 }
 
 .nav-item:hover {
-    background: var(--bg-secondary);
-    color: var(--text-primary);
+    background: rgba(139, 92, 246, 0.1);
+    color: #8b5cf6;
 }
 
 .nav-item.active {
-    background: rgba(var(--primary-rgb), 0.1);
-    color: var(--primary-color);
+    background: rgba(139, 92, 246, 0.1);
+    color: #8b5cf6;
 }
 
 .nav-item-icon {
@@ -259,7 +259,7 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'admin@ums.edu';
     width: 40px;
     height: 40px;
     border-radius: 50%;
-    background: var(--primary-color);
+    background: #8b5cf6;
     color: white;
     display: flex;
     align-items: center;

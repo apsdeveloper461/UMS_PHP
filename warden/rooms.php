@@ -1,507 +1,209 @@
 <?php
-require_once '../config.php';
-require_once '../includes/Auth.php';
+/**
+ * UMS - Warden Rooms Management
+ */
+require_once '../includes/config.php';
+require_once '../includes/auth.php';
 
-$auth = new Auth();
-$auth->requireRole('warden');
+requireRole('warden');
 
-// Get all buildings
-$stmt = $pdo->query("SELECT * FROM hostel_buildings ORDER BY building_name");
-$buildings = $stmt->fetchAll();
+$pageTitle = 'Rooms';
+$currentPage = 'rooms';
 
-$selected_building = $_GET['building_id'] ?? '';
-$selected_status = $_GET['status'] ?? '';
-$search = $_GET['search'] ?? '';
+$message = '';
+$error = '';
 
-// Build query for rooms
-$query = "
-    SELECT 
-        hr.*,
-        hb.building_name, hb.hostel_type,
-        (SELECT COUNT(*) FROM room_allocations ra WHERE ra.room_id = hr.room_id AND ra.status = 'active') as current_occupants
-    FROM hostel_rooms hr
-    JOIN hostel_buildings hb ON hr.building_id = hb.building_id
-    WHERE 1=1
-";
-$params = [];
+// Get warden's building
+$stmt = $pdo->prepare("SELECT * FROM hostel_buildings WHERE warden_id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$building = $stmt->fetch(PDO::FETCH_ASSOC);
+$buildingId = $building['id'] ?? 0;
 
-if ($selected_building) {
-    $query .= " AND hr.building_id = ?";
-    $params[] = $selected_building;
-}
-
-if ($selected_status) {
-    $query .= " AND hr.status = ?";
-    $params[] = $selected_status;
-}
-
-if ($search) {
-    $query .= " AND hr.room_number LIKE ?";
-    $params[] = "%$search%";
-}
-
-$query .= " ORDER BY hb.building_name, hr.floor, hr.room_number";
-
-$stmt = $pdo->prepare($query);
-$stmt->execute($params);
-$rooms = $stmt->fetchAll();
-
-// Handle status update
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_status'])) {
-    $room_id = $_POST['room_id'];
-    $new_status = $_POST['status'];
+// Handle room update
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = $_POST['action'] ?? '';
     
-    try {
-        $stmt = $pdo->prepare("UPDATE hostel_rooms SET status = ? WHERE room_id = ?");
-        $stmt->execute([$new_status, $room_id]);
-        $success = "Room status updated successfully!";
+    if ($action === 'update_status') {
+        $roomId = (int)($_POST['room_id'] ?? 0);
+        $status = $_POST['status'] ?? '';
         
-        // Refresh rooms list
-        header("Location: rooms.php?" . http_build_query($_GET));
-        exit;
-    } catch (Exception $e) {
-        $error = "Error updating status: " . $e->getMessage();
+        try {
+            $stmt = $pdo->prepare("UPDATE hostel_rooms SET status = ? WHERE id = ? AND building_id = ?");
+            $stmt->execute([$status, $roomId, $buildingId]);
+            $message = 'Room status updated successfully!';
+        } catch (PDOException $e) {
+            $error = 'Error updating room status.';
+        }
     }
 }
 
-// Stats
-$total_rooms = count($rooms);
-$available_rooms = count(array_filter($rooms, fn($r) => $r['status'] === 'available'));
-$occupied_rooms = count(array_filter($rooms, fn($r) => $r['current_occupants'] > 0));
-$maintenance_rooms = count(array_filter($rooms, fn($r) => $r['status'] === 'under_maintenance'));
+// Get rooms
+$stmt = $pdo->prepare("
+    SELECT hr.* FROM hostel_rooms hr
+    WHERE hr.building_id = ?
+    ORDER BY hr.floor_number, hr.room_number
+");
+$stmt->execute([$buildingId]);
+$rooms = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Filter
+$filterFloor = $_GET['floor'] ?? '';
+$filterStatus = $_GET['status'] ?? '';
+
+if ($filterFloor !== '') {
+    $rooms = array_filter($rooms, fn($r) => $r['floor_number'] == $filterFloor);
+}
+if ($filterStatus) {
+    $rooms = array_filter($rooms, fn($r) => $r['status'] === $filterStatus);
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Rooms - UMS</title>
+    <title><?php echo $pageTitle; ?> - UMS Warden</title>
     <link rel="stylesheet" href="../assets/css/variables.css">
-    <link rel="stylesheet" href="../assets/css/style.css">
-    <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <link rel="stylesheet" href="../assets/css/base.css">
+    <link rel="stylesheet" href="../assets/css/layout.css">
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <link rel="stylesheet" href="../assets/css/utilities.css">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .admin-layout { display: flex; min-height: 100vh; background: var(--bg-secondary); }
+        .main-content { flex: 1; margin-left: 260px; display: flex; flex-direction: column; }
+        .content-wrapper { padding: 1.5rem; flex: 1; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem; }
+        .page-header h1 { margin: 0; font-size: 1.5rem; font-weight: 600; }
+        .card { background: white; border-radius: 12px; box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 1.5rem; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-color); flex-wrap: wrap; gap: 1rem; }
+        .card-header h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+        .card-body { padding: 1.5rem; }
+        .filter-form { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+        .filter-form select { padding: 0.5rem 1rem; border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.9rem; }
+        .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.85rem; font-weight: 500; cursor: pointer; border: none; }
+        .btn svg { width: 16px; height: 16px; }
+        .btn-primary { background: #0891b2; color: white; }
+        .btn-sm { padding: 0.375rem 0.75rem; font-size: 0.8rem; }
+        .table-responsive { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 0.875rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }
+        th { background: var(--bg-secondary); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; color: var(--text-secondary); }
+        .badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
+        .badge-success { background: #dcfce7; color: #166534; }
+        .badge-warning { background: #fef3c7; color: #92400e; }
+        .badge-danger { background: #fee2e2; color: #dc2626; }
+        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .alert { padding: 1rem; border-radius: 8px; margin-bottom: 1rem; }
+        .alert.success { background: #dcfce7; color: #166534; }
+        .alert.error { background: #fee2e2; color: #dc2626; }
+        .empty-state { text-align: center; padding: 2rem; color: var(--text-secondary); }
+        .progress-bar { height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; width: 80px; }
+        .progress-fill { height: 100%; background: #0891b2; }
+        @media (max-width: 992px) { .main-content { margin-left: 0; } }
+    </style>
 </head>
 <body>
-    <div class="dashboard-layout">
-        <!-- Sidebar -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <a href="dashboard.php" class="logo">
-                    <div class="logo-icon">
-                        <i data-lucide="graduation-cap"></i>
-                    </div>
-                    <span class="logo-text">UMS</span>
-                </a>
-            </div>
-            
-            <nav class="sidebar-nav">
-                <ul>
-                    <li>
-                        <a href="dashboard.php">
-                            <i data-lucide="layout-dashboard"></i>
-                            <span>Dashboard</span>
-                        </a>
-                    </li>
-                    <li class="active">
-                        <a href="rooms.php">
-                            <i data-lucide="door-open"></i>
-                            <span>Rooms</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="allocate.php">
-                            <i data-lucide="user-plus"></i>
-                            <span>Allocate Room</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="add-room.php">
-                            <i data-lucide="plus-circle"></i>
-                            <span>Add Room</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="students.php">
-                            <i data-lucide="users"></i>
-                            <span>Hostel Students</span>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            
-            <div class="sidebar-footer">
-                <a href="../api/auth/logout.php" class="logout-btn">
-                    <i data-lucide="log-out"></i>
-                    <span>Logout</span>
-                </a>
-            </div>
-        </aside>
+    <div class="admin-layout">
+        <?php include 'includes/sidebar.php'; ?>
         
-        <!-- Main Content -->
         <main class="main-content">
-            <header class="top-header">
-                <button class="menu-toggle" id="menuToggle">
-                    <i data-lucide="menu"></i>
-                </button>
-                
-                <div class="header-right">
-                    <div class="user-menu">
-                        <img src="../assets/images/default-avatar.png" alt="User" class="user-avatar">
-                        <span class="user-name"><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                    </div>
-                </div>
-            </header>
+            <?php include 'includes/header.php'; ?>
             
             <div class="content-wrapper">
                 <div class="page-header">
-                    <div class="page-title">
-                        <h1>All Rooms</h1>
-                        <p class="text-muted">Manage hostel rooms</p>
-                    </div>
-                    <a href="add-room.php" class="btn btn-primary">
-                        <i data-lucide="plus"></i>
-                        Add Room
-                    </a>
+                    <h1>Rooms Management</h1>
+                    <a href="add-room.php" class="btn btn-primary"><i data-lucide="plus"></i> Add Room</a>
                 </div>
                 
-                <?php if (isset($success)): ?>
-                <div class="alert alert-success">
-                    <i data-lucide="check-circle"></i>
-                    <?= $success ?>
-                </div>
-                <?php endif; ?>
+                <?php if ($message): ?><div class="alert success"><?php echo $message; ?></div><?php endif; ?>
+                <?php if ($error): ?><div class="alert error"><?php echo $error; ?></div><?php endif; ?>
                 
-                <?php if (isset($error)): ?>
-                <div class="alert alert-error">
-                    <i data-lucide="alert-circle"></i>
-                    <?= $error ?>
-                </div>
-                <?php endif; ?>
-                
-                <!-- Stats Cards -->
-                <div class="grid grid-cols-4 gap-4 mb-4">
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--primary-100); color: var(--primary);">
-                            <i data-lucide="door-closed"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= $total_rooms ?></span>
-                            <span class="stat-label">Total Rooms</span>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--success-100); color: var(--success);">
-                            <i data-lucide="door-open"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= $available_rooms ?></span>
-                            <span class="stat-label">Available</span>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--warning-100); color: var(--warning);">
-                            <i data-lucide="users"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= $occupied_rooms ?></span>
-                            <span class="stat-label">Occupied</span>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--error-100); color: var(--error);">
-                            <i data-lucide="wrench"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= $maintenance_rooms ?></span>
-                            <span class="stat-label">Maintenance</span>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Filters -->
-                <div class="card mb-4">
-                    <div class="card-body">
-                        <form method="GET" class="flex gap-4 flex-wrap items-end">
-                            <div class="form-group mb-0" style="min-width: 180px;">
-                                <label class="form-label">Building</label>
-                                <select name="building_id" class="form-select" onchange="this.form.submit()">
-                                    <option value="">All Buildings</option>
-                                    <?php foreach ($buildings as $building): ?>
-                                    <option value="<?= $building['building_id'] ?>" <?= $selected_building == $building['building_id'] ? 'selected' : '' ?>>
-                                        <?= htmlspecialchars($building['building_name']) ?>
-                                    </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="form-group mb-0" style="min-width: 150px;">
-                                <label class="form-label">Status</label>
-                                <select name="status" class="form-select" onchange="this.form.submit()">
-                                    <option value="">All Status</option>
-                                    <option value="available" <?= $selected_status === 'available' ? 'selected' : '' ?>>Available</option>
-                                    <option value="occupied" <?= $selected_status === 'occupied' ? 'selected' : '' ?>>Occupied</option>
-                                    <option value="under_maintenance" <?= $selected_status === 'under_maintenance' ? 'selected' : '' ?>>Maintenance</option>
-                                </select>
-                            </div>
-                            <div class="form-group mb-0" style="flex: 1; min-width: 180px;">
-                                <label class="form-label">Search</label>
-                                <div class="input-group">
-                                    <input type="text" name="search" class="form-input" 
-                                           placeholder="Room number..." value="<?= htmlspecialchars($search) ?>">
-                                    <button type="submit" class="btn btn-primary">
-                                        <i data-lucide="search"></i>
-                                    </button>
-                                </div>
-                            </div>
+                <div class="card">
+                    <div class="card-header">
+                        <h3>All Rooms (<?php echo count($rooms); ?>)</h3>
+                        <form method="GET" class="filter-form">
+                            <select name="floor" onchange="this.form.submit()">
+                                <option value="">All Floors</option>
+                                <?php for ($i = 0; $i <= ($building['total_floors'] ?? 5); $i++): ?>
+                                    <option value="<?php echo $i; ?>" <?php echo ($filterFloor !== '' && $filterFloor == $i) ? 'selected' : ''; ?>>Floor <?php echo $i; ?></option>
+                                <?php endfor; ?>
+                            </select>
+                            <select name="status" onchange="this.form.submit()">
+                                <option value="">All Status</option>
+                                <option value="available" <?php echo ($filterStatus === 'available') ? 'selected' : ''; ?>>Available</option>
+                                <option value="occupied" <?php echo ($filterStatus === 'occupied') ? 'selected' : ''; ?>>Occupied</option>
+                                <option value="maintenance" <?php echo ($filterStatus === 'maintenance') ? 'selected' : ''; ?>>Maintenance</option>
+                            </select>
                         </form>
                     </div>
-                </div>
-                
-                <!-- Rooms Grid -->
-                <?php if (empty($rooms)): ?>
-                <div class="card">
                     <div class="card-body">
-                        <div class="empty-state">
-                            <i data-lucide="door-closed" style="width: 48px; height: 48px;"></i>
-                            <h3>No Rooms Found</h3>
-                            <p class="text-muted">No rooms match your filters.</p>
-                        </div>
+                        <?php if (empty($rooms)): ?>
+                            <div class="empty-state"><p>No rooms found</p></div>
+                        <?php else: ?>
+                            <div class="table-responsive">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Room No</th>
+                                            <th>Floor</th>
+                                            <th>Type</th>
+                                            <th>Occupancy</th>
+                                            <th>Rent</th>
+                                            <th>Status</th>
+                                            <th>Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($rooms as $room): 
+                                            $occupancyPercent = $room['capacity'] > 0 ? round(($room['occupied'] / $room['capacity']) * 100) : 0;
+                                        ?>
+                                        <tr>
+                                            <td><strong><?php echo htmlspecialchars($room['room_number']); ?></strong></td>
+                                            <td>Floor <?php echo $room['floor_number']; ?></td>
+                                            <td><span class="badge badge-info"><?php echo ucfirst($room['room_type']); ?></span></td>
+                                            <td>
+                                                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                                    <?php echo $room['occupied']; ?>/<?php echo $room['capacity']; ?>
+                                                    <div class="progress-bar">
+                                                        <div class="progress-fill" style="width: <?php echo $occupancyPercent; ?>%;"></div>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td>₹<?php echo number_format($room['rent_per_month'] ?? 0); ?></td>
+                                            <td>
+                                                <?php
+                                                $statusClass = match($room['status']) {
+                                                    'available' => 'badge-success',
+                                                    'occupied' => 'badge-info',
+                                                    'maintenance' => 'badge-warning',
+                                                    default => 'badge-info'
+                                                };
+                                                ?>
+                                                <span class="badge <?php echo $statusClass; ?>"><?php echo ucfirst($room['status']); ?></span>
+                                            </td>
+                                            <td>
+                                                <form method="POST" style="display: inline;">
+                                                    <input type="hidden" name="action" value="update_status">
+                                                    <input type="hidden" name="room_id" value="<?php echo $room['id']; ?>">
+                                                    <select name="status" onchange="this.form.submit()" class="btn btn-sm">
+                                                        <option value="available" <?php echo $room['status'] === 'available' ? 'selected' : ''; ?>>Available</option>
+                                                        <option value="occupied" <?php echo $room['status'] === 'occupied' ? 'selected' : ''; ?>>Occupied</option>
+                                                        <option value="maintenance" <?php echo $room['status'] === 'maintenance' ? 'selected' : ''; ?>>Maintenance</option>
+                                                    </select>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </div>
-                <?php else: ?>
-                <div class="grid grid-cols-3 gap-4">
-                    <?php foreach ($rooms as $room): ?>
-                    <?php 
-                    $occupancy_percentage = ($room['current_occupants'] / $room['capacity']) * 100;
-                    $is_full = $room['current_occupants'] >= $room['capacity'];
-                    ?>
-                    <div class="card room-card">
-                        <div class="card-body">
-                            <div class="room-header">
-                                <div class="room-number"><?= htmlspecialchars($room['room_number']) ?></div>
-                                <span class="badge badge-<?= $room['status'] === 'available' ? 'success' : ($room['status'] === 'occupied' ? 'warning' : 'danger') ?>">
-                                    <?= ucfirst(str_replace('_', ' ', $room['status'])) ?>
-                                </span>
-                            </div>
-                            
-                            <div class="room-building">
-                                <i data-lucide="building"></i>
-                                <?= htmlspecialchars($room['building_name']) ?>
-                                <span class="badge badge-secondary"><?= ucfirst($room['hostel_type']) ?></span>
-                            </div>
-                            
-                            <div class="room-details">
-                                <div class="detail">
-                                    <i data-lucide="layers"></i>
-                                    Floor <?= $room['floor'] ?>
-                                </div>
-                                <div class="detail">
-                                    <i data-lucide="bed-double"></i>
-                                    <?= ucfirst($room['room_type']) ?>
-                                </div>
-                                <div class="detail">
-                                    <i data-lucide="indian-rupee"></i>
-                                    ₹<?= number_format($room['rent_per_month']) ?>/mo
-                                </div>
-                            </div>
-                            
-                            <div class="occupancy-bar">
-                                <div class="occupancy-header">
-                                    <span>Occupancy</span>
-                                    <span><?= $room['current_occupants'] ?>/<?= $room['capacity'] ?></span>
-                                </div>
-                                <div class="progress-bar">
-                                    <div class="progress-fill <?= $is_full ? 'bg-danger' : 'bg-success' ?>" 
-                                         style="width: <?= $occupancy_percentage ?>%"></div>
-                                </div>
-                            </div>
-                            
-                            <div class="room-actions">
-                                <button class="btn btn-sm btn-secondary" onclick="viewRoom(<?= $room['room_id'] ?>)">
-                                    <i data-lucide="eye"></i>
-                                    View
-                                </button>
-                                <button class="btn btn-sm btn-secondary" onclick="openStatusModal(<?= $room['room_id'] ?>, '<?= $room['status'] ?>')">
-                                    <i data-lucide="edit-2"></i>
-                                    Status
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                    <?php endforeach; ?>
-                </div>
-                <?php endif; ?>
             </div>
         </main>
     </div>
-    
-    <!-- Status Modal -->
-    <div class="modal-overlay" id="statusModal">
-        <div class="modal">
-            <div class="modal-header">
-                <h3 class="modal-title">Update Room Status</h3>
-                <button class="modal-close" onclick="closeModal('statusModal')">
-                    <i data-lucide="x"></i>
-                </button>
-            </div>
-            <form method="POST">
-                <div class="modal-body">
-                    <input type="hidden" name="room_id" id="statusRoomId">
-                    <div class="form-group">
-                        <label class="form-label">Status</label>
-                        <select name="status" id="statusSelect" class="form-select" required>
-                            <option value="available">Available</option>
-                            <option value="occupied">Occupied</option>
-                            <option value="under_maintenance">Under Maintenance</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" onclick="closeModal('statusModal')">Cancel</button>
-                    <button type="submit" name="update_status" class="btn btn-primary">Update Status</button>
-                </div>
-            </form>
-        </div>
-    </div>
-    
-    <style>
-        .room-card {
-            transition: transform var(--transition-fast), box-shadow var(--transition-fast);
-        }
-        
-        .room-card:hover {
-            transform: translateY(-4px);
-            box-shadow: var(--shadow-lg);
-        }
-        
-        .room-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: var(--spacing-3);
-        }
-        
-        .room-number {
-            font-size: var(--text-2xl);
-            font-weight: var(--font-bold);
-            color: var(--primary);
-        }
-        
-        .room-building {
-            display: flex;
-            align-items: center;
-            gap: var(--spacing-2);
-            color: var(--text-secondary);
-            font-size: var(--text-sm);
-            margin-bottom: var(--spacing-3);
-        }
-        
-        .room-building i {
-            width: 16px;
-            height: 16px;
-        }
-        
-        .room-details {
-            display: flex;
-            flex-wrap: wrap;
-            gap: var(--spacing-3);
-            margin-bottom: var(--spacing-4);
-            padding-bottom: var(--spacing-3);
-            border-bottom: 1px solid var(--border-light);
-        }
-        
-        .room-details .detail {
-            display: flex;
-            align-items: center;
-            gap: var(--spacing-1);
-            font-size: var(--text-sm);
-            color: var(--text-muted);
-        }
-        
-        .room-details .detail i {
-            width: 14px;
-            height: 14px;
-        }
-        
-        .occupancy-bar {
-            margin-bottom: var(--spacing-4);
-        }
-        
-        .occupancy-header {
-            display: flex;
-            justify-content: space-between;
-            font-size: var(--text-sm);
-            margin-bottom: var(--spacing-1);
-        }
-        
-        .progress-bar {
-            height: 8px;
-            background: var(--gray-200);
-            border-radius: var(--radius-full);
-            overflow: hidden;
-        }
-        
-        .progress-fill {
-            height: 100%;
-            border-radius: var(--radius-full);
-            transition: width var(--transition-normal);
-        }
-        
-        .room-actions {
-            display: flex;
-            gap: var(--spacing-2);
-        }
-        
-        .input-group {
-            display: flex;
-            gap: var(--spacing-2);
-        }
-        
-        .input-group .form-input {
-            flex: 1;
-        }
-    </style>
-    
-    <script>
-        lucide.createIcons();
-        
-        // Sidebar toggle
-        document.getElementById('menuToggle').addEventListener('click', function() {
-            document.getElementById('sidebar').classList.toggle('open');
-        });
-        
-        // Modal functions
-        function openModal(id) {
-            document.getElementById(id).classList.add('active');
-            document.body.style.overflow = 'hidden';
-        }
-        
-        function closeModal(id) {
-            document.getElementById(id).classList.remove('active');
-            document.body.style.overflow = '';
-        }
-        
-        // Status modal
-        function openStatusModal(roomId, currentStatus) {
-            document.getElementById('statusRoomId').value = roomId;
-            document.getElementById('statusSelect').value = currentStatus;
-            openModal('statusModal');
-        }
-        
-        // View room (placeholder)
-        function viewRoom(roomId) {
-            // Could open a modal with room details
-            alert('View room details for Room ID: ' + roomId);
-        }
-        
-        // Close modal on overlay click
-        document.querySelectorAll('.modal-overlay').forEach(overlay => {
-            overlay.addEventListener('click', function(e) {
-                if (e.target === this) {
-                    this.classList.remove('active');
-                    document.body.style.overflow = '';
-                }
-            });
-        });
-    </script>
+    <script>lucide.createIcons();</script>
 </body>
 </html>

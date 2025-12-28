@@ -189,18 +189,18 @@ $sidebarUserEmail = $_SESSION['email'] ?? 'faculty@ums.edu';
     color: var(--text-secondary);
     text-decoration: none;
     transition: all 0.2s;
-    border-left: 3px solid transparent;
+    margin: 0.125rem 0.75rem;
+    border-radius: 8px;
 }
 
 .nav-item:hover {
-    background: var(--bg-secondary);
-    color: var(--text-primary);
+    background: rgba(8, 145, 178, 0.1);
+    color: #0891b2;
 }
 
 .nav-item.active {
-    background: rgba(6, 182, 212, 0.1);
+    background: rgba(8, 145, 178, 0.1);
     color: #0891b2;
-    border-left-color: #0891b2;
 }
 
 .nav-item-icon {

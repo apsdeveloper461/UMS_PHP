@@ -1,314 +1,210 @@
 <?php
-require_once '../config.php';
-require_once '../includes/Auth.php';
+/**
+ * UMS - Student Marks View
+ */
+require_once '../includes/config.php';
+require_once '../includes/auth.php';
 
-$auth = new Auth();
-$auth->requireRole('student');
+requireRole('student');
 
-$student_id = $_SESSION['user_id'];
+$pageTitle = 'Marks';
+$currentPage = 'marks';
 
-// Get student's course info
+// Get student details
+$stmt = $pdo->prepare("SELECT * FROM student_details WHERE user_id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$studentDetails = $stmt->fetch(PDO::FETCH_ASSOC);
+
+// Get subjects for student's course
 $stmt = $pdo->prepare("
-    SELECT s.*, c.course_name, c.course_code, d.department_name
-    FROM students s
-    JOIN courses c ON s.course_id = c.course_id
-    JOIN departments d ON c.department_id = d.department_id
-    WHERE s.user_id = ?
+    SELECT s.* FROM subjects s
+    WHERE s.course_id = ?
+    ORDER BY s.semester, s.subject_name
 ");
-$stmt->execute([$student_id]);
-$student_info = $stmt->fetch();
+$stmt->execute([$studentDetails['course_id'] ?? 0]);
+$subjects = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// Get all marks for this student
+$selectedSubject = $_GET['subject_id'] ?? '';
+
+// Get marks records
+$marksRecords = [];
+if ($selectedSubject) {
+    $stmt = $pdo->prepare("
+        SELECT m.*, s.subject_name, s.subject_code
+        FROM marks m
+        JOIN subjects s ON m.subject_id = s.id
+        WHERE m.student_id = ? AND m.subject_id = ?
+        ORDER BY m.exam_type
+    ");
+    $stmt->execute([$_SESSION['user_id'], $selectedSubject]);
+    $marksRecords = $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+// Get overall marks by subject
 $stmt = $pdo->prepare("
     SELECT 
-        m.*,
-        s.subject_name,
-        s.subject_code
-    FROM marks m
-    JOIN subjects s ON m.subject_id = s.subject_id
-    WHERE m.student_id = ?
-    ORDER BY m.exam_date DESC, s.subject_name
+        s.id, s.subject_name, s.subject_code, s.semester,
+        GROUP_CONCAT(CONCAT(m.exam_type, ':', m.obtained_marks, '/', m.max_marks) SEPARATOR '|') as marks_data
+    FROM subjects s
+    LEFT JOIN marks m ON s.id = m.subject_id AND m.student_id = ?
+    WHERE s.course_id = ?
+    GROUP BY s.id
+    ORDER BY s.semester, s.subject_name
 ");
-$stmt->execute([$student_id]);
-$all_marks = $stmt->fetchAll();
-
-// Group marks by subject and exam type
-$marks_by_subject = [];
-foreach ($all_marks as $mark) {
-    $subject_id = $mark['subject_id'];
-    if (!isset($marks_by_subject[$subject_id])) {
-        $marks_by_subject[$subject_id] = [
-            'subject_name' => $mark['subject_name'],
-            'subject_code' => $mark['subject_code'],
-            'exams' => []
-        ];
-    }
-    $marks_by_subject[$subject_id]['exams'][] = $mark;
-}
-
-// Calculate GPA (simplified)
-$total_percentage = 0;
-$exam_count = 0;
-foreach ($all_marks as $mark) {
-    if ($mark['max_marks'] > 0) {
-        $total_percentage += ($mark['marks_obtained'] / $mark['max_marks']) * 100;
-        $exam_count++;
-    }
-}
-$average_percentage = $exam_count > 0 ? $total_percentage / $exam_count : 0;
-
-// Convert to GPA (10-point scale)
-$gpa = min(10, ($average_percentage / 10));
+$stmt->execute([$_SESSION['user_id'], $studentDetails['course_id'] ?? 0]);
+$overallMarks = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My Marks - UMS</title>
+    <title><?php echo $pageTitle; ?> - UMS Student</title>
     <link rel="stylesheet" href="../assets/css/variables.css">
-    <link rel="stylesheet" href="../assets/css/style.css">
-    <link rel="stylesheet" href="../assets/css/dashboard.css">
+    <link rel="stylesheet" href="../assets/css/base.css">
+    <link rel="stylesheet" href="../assets/css/layout.css">
+    <link rel="stylesheet" href="../assets/css/components.css">
+    <link rel="stylesheet" href="../assets/css/utilities.css">
     <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        .admin-layout { display: flex; min-height: 100vh; background: var(--bg-secondary); }
+        .main-content { flex: 1; margin-left: 260px; display: flex; flex-direction: column; }
+        .content-wrapper { padding: 1.5rem; flex: 1; }
+        .page-header { margin-bottom: 1.5rem; }
+        .page-header h1 { margin: 0 0 0.25rem; font-size: 1.5rem; font-weight: 600; }
+        .page-header p { margin: 0; color: var(--text-secondary); }
+        .card { background: white; border-radius: 12px; box-shadow: var(--shadow-sm); overflow: hidden; margin-bottom: 1.5rem; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border-color); }
+        .card-header h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+        .card-body { padding: 1.5rem; }
+        .form-group { margin-bottom: 1rem; }
+        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
+        .form-group select { width: 100%; max-width: 300px; padding: 0.75rem 1rem; border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.95rem; }
+        .table-responsive { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 0.875rem 1rem; text-align: left; border-bottom: 1px solid var(--border-color); }
+        th { background: var(--bg-secondary); font-weight: 600; font-size: 0.85rem; text-transform: uppercase; color: var(--text-secondary); }
+        .badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.75rem; font-weight: 500; }
+        .badge-success { background: #dcfce7; color: #166534; }
+        .badge-danger { background: #fee2e2; color: #dc2626; }
+        .badge-warning { background: #fef3c7; color: #92400e; }
+        .badge-info { background: rgba(6, 182, 212, 0.1); color: #0891b2; }
+        .marks-grid { display: grid; gap: 0.75rem; }
+        .marks-item { display: flex; justify-content: space-between; align-items: center; padding: 1rem; background: var(--bg-secondary); border-radius: 8px; }
+        .marks-info h4 { margin: 0 0 0.25rem; font-size: 0.95rem; }
+        .marks-info p { margin: 0; font-size: 0.8rem; color: var(--text-secondary); }
+        .marks-tags { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+        .empty-state { text-align: center; padding: 2rem; color: var(--text-secondary); }
+        @media (max-width: 992px) { .main-content { margin-left: 0; } }
+    </style>
 </head>
 <body>
-    <div class="dashboard-layout">
-        <!-- Sidebar -->
-        <aside class="sidebar" id="sidebar">
-            <div class="sidebar-header">
-                <a href="dashboard.php" class="logo">
-                    <div class="logo-icon">
-                        <i data-lucide="graduation-cap"></i>
-                    </div>
-                    <span class="logo-text">UMS</span>
-                </a>
-            </div>
-            
-            <nav class="sidebar-nav">
-                <ul>
-                    <li>
-                        <a href="dashboard.php">
-                            <i data-lucide="layout-dashboard"></i>
-                            <span>Dashboard</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="attendance.php">
-                            <i data-lucide="calendar-check"></i>
-                            <span>Attendance</span>
-                        </a>
-                    </li>
-                    <li class="active">
-                        <a href="marks.php">
-                            <i data-lucide="file-text"></i>
-                            <span>Marks</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="notes.php">
-                            <i data-lucide="book-open"></i>
-                            <span>Notes</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="library.php">
-                            <i data-lucide="library"></i>
-                            <span>Library</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="hostel.php">
-                            <i data-lucide="home"></i>
-                            <span>Hostel</span>
-                        </a>
-                    </li>
-                </ul>
-            </nav>
-            
-            <div class="sidebar-footer">
-                <a href="../api/auth/logout.php" class="logout-btn">
-                    <i data-lucide="log-out"></i>
-                    <span>Logout</span>
-                </a>
-            </div>
-        </aside>
+    <div class="admin-layout">
+        <?php include 'includes/sidebar.php'; ?>
         
-        <!-- Main Content -->
         <main class="main-content">
-            <header class="top-header">
-                <button class="menu-toggle" id="menuToggle">
-                    <i data-lucide="menu"></i>
-                </button>
-                
-                <div class="header-right">
-                    <div class="user-menu">
-                        <img src="../assets/images/default-avatar.png" alt="User" class="user-avatar">
-                        <span class="user-name"><?= htmlspecialchars($_SESSION['user_name']) ?></span>
-                    </div>
-                </div>
-            </header>
+            <?php include 'includes/header.php'; ?>
             
             <div class="content-wrapper">
                 <div class="page-header">
-                    <div class="page-title">
-                        <h1>My Marks</h1>
-                        <p class="text-muted"><?= htmlspecialchars($student_info['course_name']) ?> - Semester <?= $student_info['semester'] ?></p>
-                    </div>
+                    <h1>My Marks</h1>
+                    <p>View your examination marks</p>
                 </div>
                 
-                <!-- Stats -->
-                <div class="grid grid-cols-4 gap-4 mb-4">
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--primary-100); color: var(--primary);">
-                            <i data-lucide="trophy"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= number_format($gpa, 2) ?></span>
-                            <span class="stat-label">CGPA (out of 10)</span>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--success-100); color: var(--success);">
-                            <i data-lucide="percent"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= number_format($average_percentage, 1) ?>%</span>
-                            <span class="stat-label">Average Score</span>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--warning-100); color: var(--warning);">
-                            <i data-lucide="file-check"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= $exam_count ?></span>
-                            <span class="stat-label">Exams Taken</span>
-                        </div>
-                    </div>
-                    <div class="stat-card">
-                        <div class="stat-icon" style="background: var(--secondary-100); color: var(--secondary);">
-                            <i data-lucide="book"></i>
-                        </div>
-                        <div class="stat-info">
-                            <span class="stat-value"><?= count($marks_by_subject) ?></span>
-                            <span class="stat-label">Subjects</span>
-                        </div>
-                    </div>
-                </div>
-                
-                <?php if (empty($marks_by_subject)): ?>
+                <!-- Overall Marks Summary -->
                 <div class="card">
+                    <div class="card-header"><h3>Marks Summary by Subject</h3></div>
                     <div class="card-body">
-                        <div class="empty-state">
-                            <i data-lucide="file-text" style="width: 48px; height: 48px;"></i>
-                            <h3>No Marks Available</h3>
-                            <p class="text-muted">Your exam marks will appear here once they are uploaded.</p>
-                        </div>
-                    </div>
-                </div>
-                <?php else: ?>
-                
-                <!-- Subject-wise Marks -->
-                <?php foreach ($marks_by_subject as $subject_id => $subject): ?>
-                <div class="card mb-4">
-                    <div class="card-header">
-                        <div>
-                            <h3 class="card-title"><?= htmlspecialchars($subject['subject_name']) ?></h3>
-                            <span class="text-muted text-sm"><?= htmlspecialchars($subject['subject_code']) ?></span>
-                        </div>
-                    </div>
-                    <div class="card-body p-0">
-                        <div class="table-responsive">
-                            <table class="data-table">
-                                <thead>
-                                    <tr>
-                                        <th>Exam Type</th>
-                                        <th>Date</th>
-                                        <th>Marks Obtained</th>
-                                        <th>Max Marks</th>
-                                        <th>Percentage</th>
-                                        <th>Status</th>
-                                        <th>Remarks</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach ($subject['exams'] as $exam): ?>
-                                    <?php $percentage = ($exam['marks_obtained'] / $exam['max_marks']) * 100; ?>
-                                    <tr>
-                                        <td>
-                                            <span class="badge badge-secondary"><?= ucfirst($exam['exam_type']) ?></span>
-                                        </td>
-                                        <td><?= date('M d, Y', strtotime($exam['exam_date'])) ?></td>
-                                        <td class="font-semibold"><?= $exam['marks_obtained'] ?></td>
-                                        <td><?= $exam['max_marks'] ?></td>
-                                        <td>
-                                            <div class="progress-bar-wrapper">
-                                                <div class="progress-bar">
-                                                    <div class="progress-fill <?= $percentage >= 40 ? 'bg-success' : 'bg-danger' ?>" 
-                                                         style="width: <?= $percentage ?>%"></div>
-                                                </div>
-                                                <span class="progress-text"><?= number_format($percentage, 1) ?>%</span>
-                                            </div>
-                                        </td>
-                                        <td>
-                                            <?php if ($percentage >= 40): ?>
-                                            <span class="badge badge-success">Pass</span>
-                                            <?php else: ?>
-                                            <span class="badge badge-danger">Fail</span>
+                        <?php if (empty($overallMarks)): ?>
+                            <div class="empty-state"><p>No subjects found</p></div>
+                        <?php else: ?>
+                            <div class="marks-grid">
+                                <?php foreach ($overallMarks as $subject): ?>
+                                    <div class="marks-item">
+                                        <div class="marks-info">
+                                            <h4><?php echo htmlspecialchars($subject['subject_name']); ?></h4>
+                                            <p><?php echo htmlspecialchars($subject['subject_code']); ?> • Semester <?php echo $subject['semester']; ?></p>
+                                        </div>
+                                        <div class="marks-tags">
+                                            <?php if ($subject['marks_data']): 
+                                                $marksArr = explode('|', $subject['marks_data']);
+                                                foreach ($marksArr as $mark):
+                                                    list($examType, $scores) = explode(':', $mark);
+                                                    list($obtained, $max) = explode('/', $scores);
+                                                    $percent = $max > 0 ? round(($obtained / $max) * 100) : 0;
+                                                    $badgeClass = $percent >= 60 ? 'badge-success' : ($percent >= 40 ? 'badge-warning' : 'badge-danger');
+                                            ?>
+                                                <span class="badge <?php echo $badgeClass; ?>">
+                                                    <?php echo ucfirst($examType); ?>: <?php echo $obtained; ?>/<?php echo $max; ?>
+                                                </span>
+                                            <?php endforeach; else: ?>
+                                                <span class="badge badge-info">No marks yet</span>
                                             <?php endif; ?>
-                                        </td>
-                                        <td class="text-muted"><?= htmlspecialchars($exam['remarks'] ?? '--') ?></td>
-                                    </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        </div>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
                     </div>
                 </div>
-                <?php endforeach; ?>
                 
-                <?php endif; ?>
+                <!-- Detailed Marks -->
+                <div class="card">
+                    <div class="card-header"><h3>Detailed Marks Records</h3></div>
+                    <div class="card-body">
+                        <form method="GET" class="form-group">
+                            <label for="subject_id">Select Subject</label>
+                            <select name="subject_id" id="subject_id" onchange="this.form.submit()">
+                                <option value="">Select Subject</option>
+                                <?php foreach ($subjects as $subject): ?>
+                                    <option value="<?php echo $subject['id']; ?>" <?php echo ($selectedSubject == $subject['id']) ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($subject['subject_name']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </form>
+                        
+                        <?php if ($selectedSubject): ?>
+                            <?php if (!empty($marksRecords)): ?>
+                                <div class="table-responsive">
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <th>Exam Type</th>
+                                                <th>Obtained</th>
+                                                <th>Max Marks</th>
+                                                <th>Percentage</th>
+                                                <th>Remarks</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($marksRecords as $record): 
+                                                $percent = $record['max_marks'] > 0 ? round(($record['obtained_marks'] / $record['max_marks']) * 100) : 0;
+                                                $badgeClass = $percent >= 60 ? 'badge-success' : ($percent >= 40 ? 'badge-warning' : 'badge-danger');
+                                            ?>
+                                                <tr>
+                                                    <td><?php echo ucfirst(str_replace('_', ' ', $record['exam_type'])); ?></td>
+                                                    <td><strong><?php echo $record['obtained_marks']; ?></strong></td>
+                                                    <td><?php echo $record['max_marks']; ?></td>
+                                                    <td><span class="badge <?php echo $badgeClass; ?>"><?php echo $percent; ?>%</span></td>
+                                                    <td><?php echo htmlspecialchars($record['remarks'] ?? '-'); ?></td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            <?php else: ?>
+                                <div class="empty-state"><p>No marks found for this subject</p></div>
+                            <?php endif; ?>
+                        <?php endif; ?>
+                    </div>
+                </div>
             </div>
         </main>
     </div>
     
-    <style>
-        .progress-bar-wrapper {
-            display: flex;
-            align-items: center;
-            gap: var(--spacing-2);
-        }
-        
-        .progress-bar {
-            flex: 1;
-            height: 8px;
-            background: var(--gray-200);
-            border-radius: var(--radius-full);
-            overflow: hidden;
-            min-width: 80px;
-        }
-        
-        .progress-fill {
-            height: 100%;
-            border-radius: var(--radius-full);
-            transition: width var(--transition-normal);
-        }
-        
-        .progress-text {
-            font-size: var(--text-sm);
-            font-weight: var(--font-medium);
-            min-width: 50px;
-            text-align: right;
-        }
-    </style>
-    
     <script>
         lucide.createIcons();
-        
-        // Sidebar toggle
-        document.getElementById('menuToggle').addEventListener('click', function() {
-            document.getElementById('sidebar').classList.toggle('open');
-        });
     </script>
 </body>
 </html>
