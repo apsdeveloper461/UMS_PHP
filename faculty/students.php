@@ -48,27 +48,27 @@ if ($selectedSubject) {
         $students = $stmt->fetchAll(PDO::FETCH_ASSOC);
         
         // Get attendance and marks summary for each student
-        foreach ($students as &$student) {
+        for ($i = 0; $i < count($students); $i++) {
             // Total attendance for this subject
-            $stmt = $pdo->prepare("
+            $stmtAtt = $pdo->prepare("
                 SELECT 
                     COUNT(*) as total_classes,
                     SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) as present_count
                 FROM attendance 
                 WHERE student_id = ? AND subject_id = ?
             ");
-            $stmt->execute([$student['user_id'], $selectedSubject]);
-            $attendance = $stmt->fetch(PDO::FETCH_ASSOC);
-            $student['attendance'] = $attendance;
+            $stmtAtt->execute([$students[$i]['user_id'], $selectedSubject]);
+            $attendance = $stmtAtt->fetch(PDO::FETCH_ASSOC);
+            $students[$i]['attendance'] = $attendance;
             
             // Get marks for this subject
-            $stmt = $pdo->prepare("
+            $stmtMarks = $pdo->prepare("
                 SELECT exam_type, obtained_marks as marks, max_marks
                 FROM marks
                 WHERE student_id = ? AND subject_id = ?
             ");
-            $stmt->execute([$student['user_id'], $selectedSubject]);
-            $student['marks'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $stmtMarks->execute([$students[$i]['user_id'], $selectedSubject]);
+            $students[$i]['marks'] = $stmtMarks->fetchAll(PDO::FETCH_ASSOC);
         }
     }
 }

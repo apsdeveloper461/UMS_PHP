@@ -44,9 +44,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($marks as $studentId => $obtainedMarks) {
                     if ($obtainedMarks !== '') {
                         $stmt = $pdo->prepare("
-                            INSERT INTO marks (student_id, subject_id, exam_type, max_marks, obtained_marks, faculty_id)
+                            INSERT INTO marks (student_id, subject_id, exam_type, max_marks, obtained_marks, uploaded_by)
                             VALUES (?, ?, ?, ?, ?, ?)
-                            ON DUPLICATE KEY UPDATE obtained_marks = ?, max_marks = ?, faculty_id = ?
+                            ON DUPLICATE KEY UPDATE obtained_marks = ?, max_marks = ?, uploaded_by = ?
                         ");
                         $stmt->execute([$studentId, $subjectId, $examType, $maxMarks, $obtainedMarks, $_SESSION['user_id'], $obtainedMarks, $maxMarks, $_SESSION['user_id']]);
                     }
