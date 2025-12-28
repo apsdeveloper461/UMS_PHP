@@ -8,7 +8,7 @@
 define('DB_HOST', 'localhost');
 define('DB_NAME', 'ums_db');
 define('DB_USER', 'root');
-define('DB_PASS', 'newPassword');
+define('DB_PASS', '');
 
 // Application Configuration
 define('BASE_URL', 'http://localhost/UMS/');
